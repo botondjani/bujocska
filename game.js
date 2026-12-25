@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { GUNS, takeGun, initGun, handGun, showGun, muzzle, recoil, fly, sing, tickGun, clearDarts } from './gun.js';
-import { turn, closets, closetAt, doorAt, doorAhead, useDoor, setDoor, hooks, ready, climb, setDark, P, mode, scene, cam, ray, renderer, spots, solids, doors, ceilings, shiny, touch, collide, cells, support, roof, move, jump, headroom, MAP, body, hint, setMap } from './app.js';
+import { turn, closets, closetAt, doorAt, doorAhead, useDoor, setDoor, hooks, ready, climb, setDark, wide, EYE, P, mode, scene, cam, ray, renderer, spots, solids, doors, ceilings, shiny, touch, collide, cells, support, roof, move, jump, headroom, MAP, body, hint, setMap } from './app.js';
 export const online = { open: null, tick: null, done: null, leave: null, things: null, hit: null, miss: null, shot: null, music: null, bait: null, star: null };   // filled in by net.js
 
 const $ = id => document.getElementById(id);
@@ -150,7 +150,7 @@ function placeUp(who, rooms) {             // the same on top of a bed, desk or 
     let flat = true; cells(x, y, kind.r * 0.85, n => { if (Math.abs(MAP.top[n] - z) > 0.05) flat = false; });
     if (!flat || things.some(t => Math.hypot(t.x - x, t.y - y) < t.r + kind.r + 0.03)) continue;
     const c = at(near(x, y)); if (Math.hypot(c[0] - x, c[1] - y) > 1.2) continue;
-    v.set(c[0], 1.5, -c[1]); w.set(x, z + kind.h * 0.7, -y).sub(v); ray.far = w.length() - 0.05; ray.set(v, w.normalize()); if (ray.intersectObjects(cover, true).length) continue;   // must be visible
+    v.set(c[0], EYE, -c[1]); w.set(x, z + kind.h * 0.7, -y).sub(v); ray.far = w.length() - 0.05; ray.set(v, w.normalize()); if (ray.intersectObjects(cover, true).length) continue;   // must be visible
     const t = make(kind, x, y, rnd(0, 6.28), who, z); block(t); return t;
   }
 }
@@ -365,7 +365,7 @@ function card(title, text, buttons, solid = false, form = []) {
   if (document.pointerLockElement) document.exitPointerLock();
   $('hud').hidden = true; $('start').hidden = false; $('start').className = solid ? 'solid' : ''; $('go').hidden = true;
   $('title').textContent = title; $('how').textContent = text; $('form').replaceChildren(...form);
-  $('menu').replaceChildren(...buttons.map(([label, fn, quiet, on]) => { const b = document.createElement('button'); b.textContent = label; if (quiet) b.className = 'quiet'; if (on !== undefined) b.setAttribute('aria-pressed', on); b.onclick = () => { wake(); fn(); }; return b; }));
+  $('menu').replaceChildren(...buttons.map(([label, fn, quiet, on]) => { const b = document.createElement('button'); b.textContent = label; if (quiet) b.className = 'quiet'; if (on !== undefined) b.setAttribute('aria-pressed', on); b.onclick = () => { wake(); fn(); wide(); }; return b; }));
 }
 function menu() {                          // back to the lobby
   start(); $('game').hidden = true; hooks.on = false;
@@ -386,7 +386,7 @@ const hearts = () => { const [n, max] = me ? [left(G.life, me.kind), tough(me.ki
 const goal = () => { $('goal').textContent = G.phase === 'seek' ? `Még ${hidden().length} bújik` : G.phase === 'hide' ? 'Bújj el!' : `A kereső életei: ${S.lives}`; };
 
 function seek(secs) {                      // first person, from the bottom of the stairs
-  me = null; climb(); hud('seek', secs); mode.intro = true; $('dot').hidden = true; goal();
+  me = null; climb(); hud('seek', secs); P.eye = EYE; mode.intro = true; $('dot').hidden = true; goal();
   hidden().forEach((t, i, a) => { t.next = 12 + (i + 1) * WHISTLE_S / a.length; t.life = 1; t.roam = rnd(14, 30); });
   Object.assign(hooks, { move: null, view: null, key: null, jumped: null, landed: () => tone(110, 65, 0, 0.09, 0.14), arrived: () => { armed(); once('keres', touch ? 'Nyomd a lövés gombot, húzd a célzáshoz!' : 'Kattints: lövés · 1 2 3: lövésmód · E: ajtó, szekrény'); } });
   hooks.tap = tapped; hearts();

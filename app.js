@@ -371,7 +371,7 @@ function hint(t, ms) { const h = $('hint'); clearTimeout(hintTimer); h.textConte
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setPixelRatio(ratio); renderer.setSize(w, h, false);
-  cam.aspect = w / h; cam.fov = w < h ? 78 : 66;
+  cam.aspect = w / h; cam.fov = w < h ? 78 : Math.min(66, 2 * Math.atan(1.19 / cam.aspect) * 180 / Math.PI);   // at most 100 degrees across, wide phones would look stretched
   if (mode.map) {                          // fit the 12.6 x 8.8 m plan, turned on tall screens
     const tall = w < h; cam.fov = 40; const t = Math.tan(cam.fov * Math.PI / 360), [bw, bh] = tall ? [10.4, 14.4] : [17.4, 10.4], mx = tall ? 2.58 : 3.6;
     const d = Math.max(bh / 2 / t, bw / 2 / t / cam.aspect) + 1.3;
@@ -406,7 +406,7 @@ function frame(now) {
   }
 
   if (mode.map) { $('jump').hidden = $('stick').hidden = true; return renderer.render(scene, cam); }
-  const eyeH = mode.tiny ? 0.045 : 1.6, sc = mode.tiny ? 0.16 : 1;
+  const eyeH = mode.tiny ? 0.045 : hooks.on ? EYE : 1.6, sc = mode.tiny ? 0.16 : 1;
   let moving = 0;
   if (mode.intro) {                        // the opening: somebody walks up the stairs
     introT += dt; const t = Math.min(1, introT / 6.5), e = t < 0.12 ? t * t / 0.24 : t - 0.06, y0 = -3.0;
@@ -437,12 +437,19 @@ function frame(now) {
   renderer.render(scene, cam);
 }
 
+export const EYE = 1.3;                     // the hunter's eyes, as high as those of the figure the others see
+export function wide() {                    // phones play in full screen, lying down; needs a tap, and not every browser allows it
+  const e = document.documentElement; if (!touch || document.fullscreenElement || !e.requestFullscreen) return false;
+  e.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation.lock('landscape')).catch(() => {}); return true;
+}
+canvas.addEventListener('pointerup', () => mode.play && wide());
+$('turn').onclick = () => wide() || $('turn').remove();
 export function climb() {                   // start from the bottom of the stairs
   $('start').hidden = true; $('hud').hidden = false; $('labels').hidden = true; $('tools').hidden = $('dot').hidden = true;
   Object.assign(P, { x: 2, y: -3, z: -1.62, yaw: 0, pitch: 0.1, eye: 1.6, vx: 0, vy: 0, vz: 0, ground: true, seen: -1.62 }); Object.assign(body, { r: 0.2, h: 1.6 });
   mode.play = mode.intro = true; introT = 0; canvas.focus();
 }
-$('go').onclick = climb;
+$('go').onclick = () => { climb(); wide(); };
 resize();
 export const ready = (KEY ? load() : Promise.reject(new Error('kulcs'))).then(() => {
   $('bar').hidden = true; $('go').textContent = 'Csak körbenézek'; $('go').disabled = false;
