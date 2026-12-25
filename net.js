@@ -2,7 +2,7 @@
 // here and who the host is. The host's phone keeps the clock, the roles and the scores; if it is gone, the next one is host.
 import * as THREE from 'three';
 import { KEY, P, mode, scene, hooks, doors, setDoor, solids, support, hint } from './app.js';
-import { online, playable, G, KINDS, NAMES, me, extras, gates, roomOf, place, make, dress, block, start, card, soloSeek, soloHide, hide, seek, joinSeek, buildSeeker, pose, puff, chime, buzz, whistle, tune, pop, fly, hurt, hearts, flash, tough, left, struck } from './game.js';
+import { online, playable, G, KINDS, NAMES, me, extras, gates, roomOf, place, make, dress, block, start, card, soloSeek, soloHide, hide, seek, joinSeek, buildSeeker, pose, puff, chime, buzz, whistle, tune, pop, fly, hurt, hearts, flash, tough, left, struck, drop, unbait, star, unstar, stars, starSpot, prize, STARS, STAR_S } from './game.js';
 
 const $ = id => document.getElementById(id);
 const RELAY = 'wss://bujocska-szoba.botondjani.workers.dev/', HIDE_S = 45, CHASE_S = 187, LIVES = 5, HELPER = 3, WHISTLE_S = 30, COLORS = ['#e2483a', '#3f7fd0', '#3fa35a', '#e0a02c', '#9a5bc4', '#e0709c', '#2fa7a7', '#8a6a4a'];
@@ -66,18 +66,19 @@ function quit(p) {
 }
 function newRound() {
   const n = H.players.length; if (n < 2 || running()) return;
-  const count = n > 5 ? 2 : 1; H.players.forEach((p, i) => { Object.assign(p, { role: (i - H.round * count % n + n) % n < count ? 'seek' : 'hide', gain: 0, found: false, ready: false, s: null, lives: LIVES, life: 1, sung: -1e9 }); });
+  const count = n > 5 ? 2 : 1; H.players.forEach((p, i) => { Object.assign(p, { role: (i - H.round * count % n + n) % n < count ? 'seek' : 'hide', gain: 0, found: false, ready: false, s: null, lives: LIVES, life: 1, sung: -1e9, baits: 2, tally: { shot: 0, star: 0, bait: 0, song: 0 } }); });
   hiders().forEach((p, i, a) => { p.next = 12 + (i + 1) * WHISTLE_S / a.length; });
   H.round++; start(); for (let i = 0; i < 10; i++) place();
   const decoys = extras.map(t => [KINDS.indexOf(t.kind), t.x, t.y, t.z, t.obj.rotation.y].map(v => Math.round(v * 1000) / 1000));
-  Object.assign(H, { phase: 'hide', left: HIDE_S, over: 0 }); H.last = { t: 'round', n: H.round, decoys }; all({ ...H.last, seekers: seekers() });
+  Object.assign(H, { phase: 'hide', left: HIDE_S, over: 0, baits: new Map(), n: 0, star: 6 }); H.last = { t: 'round', n: H.round, decoys }; all({ ...H.last, seekers: seekers() });
 }
 function hello(p, m) {                     // somebody arrived, or came back
   to(p.id, { t: 'lobby', players: table() }); if (!running()) return;
   if (m.n !== H.round || !p.role) {        // came late: helps to hunt
     p.lives = p.role === 'seek' ? p.lives : HELPER; p.role = 'seek'; to(p.id, { ...H.last, seekers: seekers() }); doors.forEach((d, i) => d.want !== d.home && to(p.id, { t: 'door', i, want: d.want }));
-    if (!hiders().length) return finish();
+    p.tally ||= { shot: 0, star: 0, bait: 0, song: 0 }; if (!hiders().length) return finish();
   }
+  to(p.id, { t: 'sync', stars: [...stars].map(([i, s]) => [i, s.x, s.y]), baits: extras.filter(t => t.bait).map(t => [t.bait, KINDS.indexOf(t.kind), t.x, t.y, t.z, t.obj.rotation.y]) });
   if (H.phase === 'seek') to(p.id, { t: 'seek', lives: p.lives });
 }
 function fromPlayer(p, m) {
@@ -87,25 +88,33 @@ function fromPlayer(p, m) {
   else if (m.t === 'go') newRound();
   else if (m.t === 'door') { if (doors[m.i]) all({ t: 'door', i: m.i, want: m.want ? 1 : 0 }); }
   else if (m.t === 'ready' && H.phase === 'hide') { p.ready = true; if (hiders().every(q => q.ready)) H.left = Math.min(H.left, 2); }
+  else if (m.t === 'bait') { if (running() && p.role === 'hide' && p.baits > 0 && p.s && KINDS[p.s[4]]) { p.baits--; H.baits.set(++H.n, p.id); all({ t: 'bait', d: [H.n, p.s[4], p.s[0], p.s[1], p.s[2], p.s[3]] }); } }
   else if (H.phase !== 'seek') return;
+  else if (m.t === 'star') {
+    const s = stars.get(m.i), hunts = p.role === 'seek'; if (!s || !p.s || (hunts && p.lives <= 0) || Math.hypot(p.s[0] - s.x, p.s[1] - s.y) > 1.5) return;
+    const far = q => Math.hypot(q.s[0] - s.x, q.s[1] - s.y), h = hunts && hiders().filter(q => q.s).sort((a, b) => far(a) - far(b))[0]; p.tally.star++;
+    if (hunts) p.lives = Math.min(LIVES, p.lives + 1); else p.life = Math.min(1, p.life + 1 / tough(KINDS[p.s[4]] || KINDS[0]));
+    all({ t: 'took', i: m.i, by: p.id }); to(p.id, { t: 'prize', life: hunts ? p.lives : p.life, spot: h ? [h.s[0], h.s[1]] : null });
+  }
   else if (p.role === 'hide') {
     if (m.t === 'music' && performance.now() - p.sung > 7500) {
       const near = H.players.some(q => q.role === 'seek' && q.s && p.s && Math.hypot(q.s[0] - p.s[0], q.s[1] - p.s[1]) < 5), plus = near ? 2 : 1;
-      p.sung = performance.now(); p.gain += plus; all({ t: 'tune', id: p.id, n: Math.floor(Math.random() * 4), plus });
+      p.sung = performance.now(); p.gain += plus; p.tally.song++; all({ t: 'tune', id: p.id, n: Math.floor(Math.random() * 4), plus });
     }
   } else if (p.lives <= 0) return;
-  else if (m.t === 'miss') { p.lives--; all({ t: 'miss', by: p.id, lives: p.lives }); if (beaten()) H.over = 1.8; }
+  else if (m.t === 'miss') { const o = H.players.find(q => q.id === H.baits.get(m.i)); if (H.baits.delete(m.i)) { if (o) { o.tally.bait++; o.gain++; } all({ t: 'gone', i: m.i, of: o?.id }); } p.lives--; all({ t: 'miss', by: p.id, lives: p.lives }); if (beaten()) H.over = 1.8; }
   else if (m.t === 'shot') { if (Array.isArray(m.b) && m.b.length < 9 && [m.a, ...m.b].every(v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite))) all({ t: 'shot', by: p.id, a: m.a, b: m.b, g: [0, 1, 2].includes(m.g) ? m.g : 0 }); }
   else if (m.t === 'hit') {
     const q = H.players.find(x => x.id === m.id); if (!q || q.role !== 'hide') return;
     const k = KINDS[q.s?.[4]] || KINDS[0]; q.life -= Math.min(2.5, Math.max(0, +m.d || 0)) / tough(k); if (left(q.life, k) > 0) return all({ t: 'hurt', id: q.id, by: p.id, life: q.life });
-    q.role = 'seek'; q.lives = HELPER; q.found = true; p.gain++; q.was = q.s; all({ t: 'found', id: q.id, by: p.id }); if (!hiders().length) H.over = 1.8;
+    q.role = 'seek'; q.lives = HELPER; q.found = true; p.gain++; p.tally.shot++; q.was = q.s; all({ t: 'found', id: q.id, by: p.id }); if (!hiders().length) H.over = 1.8;
   }
 }
 function finish() {
   for (const p of hiders()) p.gain += H.phase === 'seek' ? 3 : 0; for (const p of H.players) p.score += p.gain || 0;
   const spot = s => s && s[4] >= 0 ? `${KINDS[s[4]]?.name}, ${NAMES[roomOf(s[0], s[1])]}` : '';
-  const rows = H.players.map(p => ({ id: p.id, name: p.name, score: p.score, gain: p.gain || 0, fate: p.found ? 'eltalálták' : p.role === 'hide' ? 'megúszta' : p.lives > 0 ? 'vadászott' : 'elfogytak az életei', spot: spot(p.found ? p.was : p.role === 'hide' ? p.s : null) }));
+  const medal = p => Object.entries({ shot: 'Mesterlövész', star: 'Csillagvadász', bait: 'Csalimester', song: 'Zenész' }).filter(([k]) => p.tally?.[k] && H.players.filter(q => q.tally).sort((a, b) => b.tally[k] - a.tally[k])[0] === p).map(q => q[1]).join(', ');
+  const rows = H.players.map(p => ({ medal: medal(p), id: p.id, name: p.name, score: p.score, gain: p.gain || 0, fate: p.found ? 'eltalálták' : p.role === 'hide' ? 'megúszta' : p.lives > 0 ? 'vadászott' : 'elfogytak az életei', spot: spot(p.found ? p.was : p.role === 'hide' ? p.s : null) }));
   const won = hiders().length; H.phase = 'end'; all({ t: 'end', won, rows }); lobby();
 }
 function hostBeat() {
@@ -118,7 +127,8 @@ function hostBeat() {
   if (H.phase === 'hide' && H.left <= 0) { H.phase = 'seek'; H.left = CHASE_S; all({ t: 'seek' }); }
   else if (H.phase === 'seek') {
     if (H.left <= 0 && !H.over) return finish();
-    for (const p of hiders()) if ((p.next -= dt) < 0) { p.next = WHISTLE_S; all({ t: 'whis', id: p.id }); }
+    for (const p of hiders()) if ((p.next = Math.min(p.next, H.left < 30 ? 10 : 99) - dt) < 0) { p.next = WHISTLE_S; all({ t: 'whis', id: p.id }); }
+    if ((H.star -= dt) < 0) { H.star = STAR_S; const s = stars.size < STARS && starSpot(); if (s) all({ t: 'star', d: [++H.n, ...s] }); }
   }
 }
 
@@ -139,6 +149,12 @@ function show(m) {
   else if (m.t === 'shot') { if (m.by !== my && inRound()) { for (const b of m.b) fly(new THREE.Vector3(...m.a), new THREE.Vector3(...b)); pop(m.a[0], -m.a[2], m.g); } }
   else if (m.t === 'hurt') { if (id_(m)) { if (me) hurt(m.life); } else { const t = reps.get(m.id)?.thing; if (t && m.by === my) struck(t, m.life); else if (t) t.wob = 1; } }
   else if (m.t === 'found') onFound(m);
+  else if (m.t === 'bait') { if (inRound()) lay(m.d); }
+  else if (m.t === 'gone') { const t = extras.find(q => q.bait === m.i); if (t) unbait(t); if (m.of === my && me) { G.bonus++; hint('+1 pont, bedőltek a csalidnak!', 1500); } }
+  else if (m.t === 'star') { if (inRound()) star(...m.d); }
+  else if (m.t === 'took') unstar(m.i);
+  else if (m.t === 'prize') { if (G.phase === 'oseek') prize(m.life, m.spot); }
+  else if (m.t === 'sync') { if (!host) { for (const i of [...stars.keys()]) unstar(i); for (const t of extras.filter(q => q.bait)) unbait(t); m.stars.forEach(d => star(...d)); m.baits.forEach(lay); } }
   else if (m.t === 'miss') {
     if (!inRound()) return;
     if (m.by !== my) return m.lives > 0 ? undefined : hint(`${nameOf(m.by)} kiesett.`, 2000);
@@ -147,6 +163,7 @@ function show(m) {
   else if (m.t === 'left') { forget(m.id); if (inRound()) hint(`${m.name} kilépett.`, 2500); }
   else if (m.t === 'end') onEnd(m);
 }
+const lay = ([i, k, ...at]) => drop(i, KINDS[k], ...at);
 const id_ = m => m.id === my, heardThing = m => G.phase === 'oseek' && !mode.intro && reps.get(m.id)?.thing;
 function onRound(m) {
   start(); clearReps(); G.online = true; lobbyUp = false; round = m.n; role = m.seekers.includes(my) ? 'seek' : 'hide'; G.left = HIDE_S;
@@ -170,7 +187,7 @@ function onFound(m) {
 }
 function onEnd(m) {
   G.online = false; clearReps(); start(); list = m.rows; wakeLock?.release?.().catch?.(() => {}); wakeLock = null; const best = [...m.rows].sort((a, b) => b.score - a.score);
-  card(m.won ? 'Nyertek a bújók!' : 'Nyertek a vadászok!', best.map(p => `${p.name}: ${p.score} pont (+${p.gain}), ${p.fate}${p.spot ? ` (${p.spot})` : ''}`).join('\n'),
+  card(m.won ? 'Nyertek a bújók!' : 'Nyertek a vadászok!', best.map(p => `${p.name}: ${p.score} pont (+${p.gain}), ${p.fate}${p.spot ? ` (${p.spot})` : ''}${p.medal ? ` ★ ${p.medal}` : ''}`).join('\n'),
     [['Következő kör', () => (list.length > 1 ? send({ t: 'go' }) : lobbyCard())], ['Lobbi', lobbyCard, true]], true);
   G.phase = 'oend'; role = ''; if (m.won) chime();
 }
@@ -204,7 +221,7 @@ function tick(dt) {
   if (!inRound()) return;
   G.left -= dt;
   if (G.phase === 'owait') $('how').textContent = `Hunyj, a többiek most bújnak el.\n${Math.max(0, Math.ceil(G.left))} másodperc`;
-  if (role === 'seek' && G.phase === 'oseek' || G.phase === 'oseek') $('goal').textContent = role === 'hide' ? `Fuss! Zenepont: ${G.bonus}` : `Még ${[...reps.values()].filter(r => r.thing && !r.thing.found).length} bújik`;
+  if (role === 'seek' && G.phase === 'oseek' || G.phase === 'oseek') $('goal').textContent = role === 'hide' ? `Fuss! Pontok: ${G.bonus}` : `Még ${[...reps.values()].filter(r => r.thing && !r.thing.found).length} bújik`;
   for (const r of reps.values()) {
     const s = r.to, o = r.thing || r.fig; if (!s || !o) continue;
     const far = Math.hypot(s[0] - o.x, s[1] - o.y), k = far > 1.5 ? 1 : Math.min(1, dt * 13);
@@ -221,9 +238,9 @@ function tick(dt) {
   const s = [q(P.x), q(P.y), q(P.z), q(me ? me.obj.rotation.y : P.yaw), me ? KINDS.indexOf(me.kind) : -1, me && G.stir > 0 ? 1 : 0], now = performance.now();
   if (s.join() === sent && now - sentAt < 1000) return; sent = s.join(); sentAt = now; send({ t: 's', s });   // standing still costs nothing
 }
-const tag = t => send({ t: 'tag', id: t.pid }), hit = (t, d) => send({ t: 'hit', id: t.pid, d }), music = () => send({ t: 'music' });
+const bait = () => send({ t: 'bait' }), take = i => send({ t: 'star', i }), hit = (t, d) => send({ t: 'hit', id: t.pid, d }), music = () => send({ t: 'music' });
 const shot = (a, ends, g) => { const q = v => v.toArray().map(n => Math.round(n * 100) / 100); send({ t: 'shot', a: q(a), b: ends.map(q), g }); };
-function miss(t) { hint('Hiba! −1 élet', 1200); send({ t: 'miss' }); }
+function miss(t) { hint(t.bait ? 'Csali volt! −1 élet' : 'Hiba! −1 élet', 1200); send({ t: 'miss', i: t.bait || 0 }); }
 function done() { if (G.phase !== 'ohide') return; $('bDone').hidden = true; send({ t: 'ready' }); hint('Várunk a többiekre…', 2000); }
 
 // ---------- screens ----------
@@ -256,5 +273,5 @@ function leave() { G.online = false; role = ''; hangUp(); clearTimeout(retry); H
 hooks.door = (i, want) => G.online && send({ t: 'door', i, want });
 $('go').addEventListener('click', () => (lobbyUp = false));
 
-Object.assign(online, { open, tick, hit, miss, shot, music, done, leave });
+Object.assign(online, { open, tick, hit, miss, shot, music, bait, star: take, done, leave });
 playable.then(ok => ok && open());

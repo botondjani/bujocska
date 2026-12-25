@@ -3,12 +3,12 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { GUNS, takeGun, initGun, handGun, showGun, muzzle, recoil, fly, sing, tickGun, clearDarts } from './gun.js';
 import { turn, closets, closetAt, doorAt, doorAhead, useDoor, setDoor, hooks, ready, climb, setDark, P, mode, scene, cam, ray, renderer, spots, solids, doors, ceilings, shiny, touch, collide, cells, support, roof, move, jump, headroom, MAP, body, hint, setMap } from './app.js';
-export const online = { open: null, tick: null, done: null, leave: null, things: null, hit: null, miss: null, shot: null, music: null };   // filled in by net.js
+export const online = { open: null, tick: null, done: null, leave: null, things: null, hit: null, miss: null, shot: null, music: null, bait: null, star: null };   // filled in by net.js
 
 const $ = id => document.getElementById(id);
 const rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.floor(Math.random() * a.length)];
 const v = new THREE.Vector3(), w = new THREE.Vector3();
-const HIDE_S = 40, REACH = 3.2, LIVES = 5, CHASE_S = 180, FLEE_S = 120, WHISTLE_S = 30;
+const HIDE_S = 40, REACH = 3.2, LIVES = 5, CHASE_S = 180, FLEE_S = 120, WHISTLE_S = 30, BAITS = 2;
 
 const KINDS = [                            // [model nodes, name, home room]
   ['Hall_KidChair_Red', 'piros kisszék'], ['Hall_KidChair_Teal', 'türkiz kisszék'], ['Hall_Basket_Cushion', 'párnás kosár'],
@@ -191,7 +191,7 @@ function tone(f0, f1, t, len, vol, pan = 0, type = 'sine') {
   s.pan.value = pan; o.connect(g).connect(s).connect(ac.destination); o.start(a); o.stop(a + len + 0.02);
 }
 function heard(x, y) { const dx = x - P.x, dy = y - P.y, d = Math.hypot(dx, dy); return { d, vol: 0.35 / (1 + d * d / 5), pan: d < 0.1 ? 0 : (dx * Math.cos(P.yaw) + dy * Math.sin(P.yaw)) / d * 0.85, front: (-dx * Math.sin(P.yaw) + dy * Math.cos(P.yaw)) / (d || 1) }; }
-const where = h => { if (!me && h.d < 9) hint('♪ ' + (h.front > 0.72 ? '↑' : h.front < -0.72 ? '↓' : h.pan < 0 ? '←' : '→'), 1500); };   // where a sound came from, also for the deaf and for phones on mute
+const arrow = h => (h.front > 0.72 ? '↑' : h.front < -0.72 ? '↓' : h.pan < 0 ? '←' : '→'), where = h => { if (!me && h.d < 9) hint('♪ ' + arrow(h), 1500); };   // where a sound came from, also for the deaf and for phones on mute
 function whistle(t) { const h = heard(t.x, t.y), k = h.vol * 1.1; tone(1250, 2300, 0, 0.32, k, h.pan); tone(2300, 1450, 0.36, 0.42, k, h.pan); t.wob = 0.6; where(h); }
 const TUNES = ['CECEGG', 'EEFGGFEDCCDEEDD', 'GEGEGEDCDEC', 'CDEFGAGECC'].map(t => [...t].map(c => ({ C: 523, D: 587, E: 659, F: 698, G: 784, A: 880 })[c]));
 function tune(t, n) { const h = heard(t.x, t.y); (TUNES[n % TUNES.length]).forEach((f, i) => { tone(f, f, i * 0.17, 0.16, h.vol, h.pan, 'square'); tone(f / 2, f / 2, i * 0.17, 0.16, h.vol, h.pan, 'triangle'); }); t.wob = 1; sing(t.x, t.y, (t.z || 0) + t.h); where(h); }
@@ -204,6 +204,57 @@ function pop(x = P.x, y = P.y, n = 1) {    // a shot: a burst of filtered noise 
 }
 const chime = () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, i * 0.09, 0.25, 0.16));
 const buzz = () => tone(170, 110, 0, 0.3, 0.2, 0, 'sawtooth');
+
+// ---------- baits: a hider leaves a copy of itself behind ----------
+function drop(i, kind, x, y, z, turn) { const t = make(kind, x, y, turn, null, z); t.bait = i; puff(x, y, z, kind.h); return t; }
+function unbait(t) {
+  puff(t.x, t.y, t.z, t.h); scene.remove(t.obj); things.splice(things.indexOf(t), 1); extras.splice(extras.indexOf(t), 1);
+  if (t.solid) solids.splice(solids.indexOf(t.solid), 1);
+}
+const baitButton = () => { $('bBait').textContent = `Csali (${G.baits})`; $('bBait').disabled = !G.baits; };
+function bait() {
+  if (!me || !G.baits || !/^(o?hide|survive|oseek)$/.test(G.phase)) return;
+  if (!P.ground || gates.some(g => Math.hypot(g[0] - P.x, g[1] - P.y) < 0.6) || blocksWay([...extras.filter(t => t !== me && t.solid), { x: P.x, y: P.y, z: P.z, r: me.r }])) { buzz(); return hint('Itt nem fér el a csali.', 1500); }
+  G.baits--; baitButton(); tone(500, 250, 0, 0.2, 0.15, 0, 'triangle'); once('csali', 'Ha rálőnek a csalidra, a vadász életet veszít, te pontot kapsz.'); if (G.online) return online.bait();
+  const t = drop(1, me.kind, P.x, P.y, P.z, me.obj.rotation.y);
+  if (G.phase === 'survive' && S.chase && !S.see) { Object.assign(S, { chase: false, goal: t, last: t, spot: [t.x, t.y], wait: 0, lost: 0 }); G.sus = 0.4; mark('?'); sendTo(t.x, t.y); }   // the computer falls for it
+}
+
+// ---------- stars: a life for whoever gets there first ----------
+const stars = new Map(), STARS = 3, STAR_S = 18;
+const starShape = (() => { const s = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5, q = i % 2 ? 0.075 : 0.17; s[i ? 'lineTo' : 'moveTo'](Math.sin(a) * q, Math.cos(a) * q); } const g = new THREE.ExtrudeGeometry(s, { depth: 0.05, bevelSize: 0.015, bevelThickness: 0.015, bevelSegments: 2 }); g.translate(0, 0, -0.025); return g; })();
+let starPaint;
+function star(i, x, y) {
+  if (stars.has(i)) return; const g = new THREE.Group(), body = new THREE.Mesh(starShape, starPaint ||= paint('#ffd23f'));
+  body.position.y = 0.42; g.add(body, blob(0.2)); g.position.set(x, 0, -y); scene.add(g); stars.set(i, { obj: g, body, x, y, asked: 0 });
+}
+function unstar(i) { const s = stars.get(i); if (s) { scene.remove(s.obj); stars.delete(i); } }
+function starSpot() {                      // open floor, away from things and from the other stars
+  const all = [...free];
+  for (let n = 0; n < 300; n++) { const [x, y] = at(pick(all)); if (fits(x, y, 0.25) && !things.some(t => Math.hypot(t.x - x, t.y - y) < t.r + 0.35) && ![...stars.values()].some(s => Math.hypot(s.x - x, s.y - y) < 3) && Math.hypot(P.x - x, P.y - y) > 2) return [x, y]; }
+}
+function prize(life, spot) {               // hiders: a life and speed; hunters: a life and the way to the nearest hider
+  chime(); if (me) { G.life = life; hooks.fast = 1.4; G.dash = 6; hint('+1 élet, és gyors vagy!', 1500); }
+  else { G.lives = life; const h = spot && heard(...spot); if (h) hint(`★ Bújó: ${arrow(h)} ${Math.max(1, Math.round(h.d))} m`, 3500); }
+  hearts();
+}
+function starTick(dt) {
+  G.t2 = (G.t2 || 0) + dt; const mine = !mode.intro && !G.out && /^(seek|survive|oseek)$/.test(G.phase);
+  for (const [i, s] of stars) {
+    s.body.rotation.y += dt * 2.2; s.body.position.y = 0.42 + Math.sin(G.t2 * 2.5 + i) * 0.05; s.asked -= dt;
+    if (!mine || s.asked > 0 || P.z > 1.2 || Math.hypot(P.x - s.x, P.y - s.y) > 0.5) continue;
+    if (G.online) { s.asked = 0.5; online.star(i); continue; }
+    unstar(i); const h = hidden().sort((a, b) => Math.hypot(a.x - P.x, a.y - P.y) - Math.hypot(b.x - P.x, b.y - P.y))[0];
+    if (me) prize(Math.min(1, G.life + 1 / tough(me.kind))); else prize(Math.min(LIVES, G.lives + 1), h && [h.x, h.y]);
+  }
+  if (!G.online && mine && (G.nextStar -= dt) < 0) { G.nextStar = STAR_S; const p = stars.size < STARS && starSpot(); if (p) star(++G.stars, ...p); }
+}
+// ---------- the last half minute ----------
+function finale() {
+  const hot = G.left <= 30 && /^(seek|survive|oseek)$/.test(G.phase), n = Math.ceil(G.left); $('clock').className = hot ? 'hot' : '';
+  if (hot && !G.hot) { G.hot = 99; tone(440, 880, 0, 0.5, 0.16, 0, 'square'); hint('Utolsó 30 másodperc!', 1500); }
+  if (hot && n <= 10 && n > 0 && n < G.hot) { G.hot = n; tone(880, 880, 0, 0.07, 0.12, 0, 'square'); }
+}
 
 // ---------- the seeker figure ----------
 const S = { x: 2, y: -3, z: -1.62, yaw: 0, path: [], wait: 0, step: 0 };
@@ -275,8 +326,8 @@ function seekerTick(dt) {
         S.goal = null; decide(); return walk(dt, 1.15);
       }
       if (S.goal?.who && Math.hypot(P.x - S.spot[0], P.y - S.spot[1]) < 0.35 && d < 1.75) { G.sus = 1; S.goal = null; S.wait = 0.3; return; }
-      if (S.goal && !S.goal.who && Math.random() < 0.35) {   // a wrong shot costs the computer a life, too
-        v.set(S.x, S.z + 1.05, -S.y); fly(v, w.set(S.goal.x, (S.goal.z || 0) + S.goal.h * 0.5, -S.goal.y)); pop(S.x, S.y); S.lives--; goal(); if (S.lives <= 0) return endHide(true, 'A keresőnek elfogytak az életei.');
+      if (S.goal && !S.goal.who && (S.goal.bait || Math.random() < 0.35)) {   // a wrong shot costs the computer a life, too
+        v.set(S.x, S.z + 1.05, -S.y); fly(v, w.set(S.goal.x, (S.goal.z || 0) + S.goal.h * 0.5, -S.goal.y)); pop(S.x, S.y); S.lives--; goal(); if (S.goal.bait) { unbait(S.goal); S.goal = null; G.bonus++; hint('+1 pont, bedőlt a csalinak!', 1500); } if (S.lives <= 0) return endHide(true, 'A keresőnek elfogytak az életei.');
       }
       if (S.goal && !S.goal.who) { S.goal.wob = 1; tone(240, 200, 0, 0.12, heard(S.x, S.y).vol); }
       decide();
@@ -323,7 +374,7 @@ function menu() {                          // back to the lobby
 function start() {                         // common reset before the hiders are placed
   clearExtras(); me = null; S.obj.visible = false; clearDarts(); for (const d of doors) d.want = d.home;
   if (mode.map) setMap(false); if (mode.tiny) $('bTiny').click(); setDark(false);
-  Object.assign(G, { lives: LIVES, life: 1, out: false, bonus: 0, cool: 0, song: 0, dash: 0 }); hooks.fast = 1;
+  Object.assign(G, { lives: LIVES, life: 1, out: false, bonus: 0, cool: 0, song: 0, dash: 0, baits: BAITS, miss: 0, hot: 0, stars: 0, nextStar: 6 }); hooks.fast = 1; for (const i of [...stars.keys()]) unstar(i); baitButton();
 }
 function hud(phase, secs) {
   G.phase = phase; G.left = secs; hooks.on = true; mode.play = true; mode.intro = false;
@@ -383,8 +434,8 @@ function barTick(dt) {
 }
 function mistake(t) {                      // the wrong object: a life is gone
   t.wob = 1; if (t.tried) return;
-  t.tried = true; buzz(); if (G.online) return online.miss(t);
-  G.lives--; hearts(); flash(); hint('Hiba! −1 élet', 1200);
+  t.tried = true; buzz(); navigator.vibrate?.(60); if (G.online) return online.miss(t);
+  G.lives--; G.miss++; hearts(); flash(); hint(t.bait ? 'Csali volt! −1 élet' : 'Hiba! −1 élet', 1200); if (t.bait) unbait(t);
   if (G.lives <= 0) { G.out = true; G.phase = 'won'; setTimeout(() => G.phase === 'won' && endSeek('Elfogytak az életeid'), 1300); }
 }
 function caught(t) {
@@ -398,9 +449,10 @@ function flee(t, speed) {
   const s = nook(null, ROUND.filter(r => r !== roomOf(t.x, t.y)), 90) || nook(null, ROUND, 200); if (!s) return;
   const own = extras.indexOf(t), path = (extras.splice(own, 1), route(t.x, t.y, s[0], s[1])); extras.splice(own, 0, t); if (!path.length) return;
   t.path = [...path, [s[0], s[1]]]; t.speed = speed; t.then = s[2]; const c = closetAt(t.x, t.y); if (c) for (const d of c.doors) setDoor(d, 1);
+  if (speed < 2.5 && !t.baited && Math.random() < 0.5) { t.baited = true; drop(1, t.kind, t.x, t.y, t.z || 0, t.obj.rotation.y); }   // slips away unseen and leaves a copy
 }
 function runner(t, dt) {
-  if ((t.next -= dt) < 0) { t.next = WHISTLE_S; whistle(t); }
+  if ((t.next = Math.min(t.next, G.left < 30 ? 10 : 99) - dt) < 0) { t.next = WHISTLE_S; whistle(t); }
   const d = Math.hypot(t.x - P.x, t.y - P.y), seen = d < 7 && (P.x - t.x) * Math.sin(P.yaw) - (P.y - t.y) * Math.cos(P.yaw) > d * 0.6;
   if (!t.path) { if ((t.roam -= dt) < 0) { t.roam = rnd(18, 34); if (!seen || d > 6) { if (Math.random() < 0.35) tune(t, Math.floor(rnd(0, 4))); else flee(t, 2.2); } } return; }
   opens(t.x, t.y); let go = t.speed * dt;
@@ -424,15 +476,15 @@ function endSeek(why = 'Lejárt az idő') {
   const left = hidden(), all = extras.filter(t => t.who), used = Math.round(CHASE_S - G.left);
   const lost = left.map(t => `${t.kind.name} (${NAMES[roomOf(t.x, t.y)]}${closetAt(t.x, t.y) ? ', szekrényben' : ''})`).join(', ');
   if (left.length) card(why, `${all.length} bújóból ${all.length - left.length} lett meg. Rejtve maradt: ${lost}.`, [['Újra', soloSeek], ['Lobbi', menu, true]]);
-  else { G.level++; card('Mind megvan!', `${all.length} bújó, ${used} másodperc, ${LIVES - G.lives} hiba. A következő körben ${Math.min(7, 1 + G.level)} bújik.`, [['Következő kör', soloSeek], ['Lobbi', menu, true]]); }
+  else { G.level++; card('Mind megvan!', `${all.length} bújó, ${used} másodperc, ${G.miss} hiba. A következő körben ${Math.min(7, 1 + G.level)} bújik.`, [['Következő kör', soloSeek], ['Lobbi', menu, true]]); }
 }
 
 function hide(name, secs, solo) {          // third person, you are the object
   setDark(false); Object.assign(P, { x: 2, y: 1.4, z: 0, yaw: 0, pitch: -0.3, eye: 1.6, vx: 0, vy: 0, vz: 0, ground: true, seen: 0 });
   me = make(pick(KINDS.filter(k => k.r < 0.3)), P.x, P.y, 0, name); wear(); hud('hide', secs); goal(); shapeButton(); $('c').focus();
   Object.assign(hooks, { move: steer, view: behind, tap: become, jumped: () => { me.wob = 0.5; tone(260, 620, 0, 0.16, 0.12); }, landed: () => { me.land = 1; tone(120, 70, 0, 0.1, 0.16); },
-    key: c => { if (c === 'KeyE') { if (near1) turnInto(near1); } else if (c === 'KeyQ') choose($('pick').hidden); else if (c === 'KeyR') spin(Math.PI / 6); else if (c === 'KeyF') useDoor(doorAhead()); else if (c === 'KeyM') music(); else if (c === 'Enter') { if (G.phase === 'hide') $('bDone').click(); } else return false; return true; } });
-  once('bújik', touch ? 'Koppints egy tárgyra, és átváltozol!' : 'Q: átváltozás · E: amire célzol · szóköz: ugrás · F: ajtó, szekrény · Enter: kész');
+    key: c => { if (c === 'KeyE') { if (near1) turnInto(near1); } else if (c === 'KeyQ') choose($('pick').hidden); else if (c === 'KeyR') spin(Math.PI / 6); else if (c === 'KeyF') useDoor(doorAhead()); else if (c === 'KeyM') music(); else if (c === 'KeyC') bait(); else if (c === 'Enter') { if (G.phase === 'hide') $('bDone').click(); } else return false; return true; } });
+  once('bújik', touch ? 'Koppints egy tárgyra, és átváltozol!' : 'Q: átváltozás · E: amire célzol · szóköz: ugrás · F: ajtó, szekrény · C: csali · Enter: kész');
 }
 const wear = () => { body.r = Math.min(0.3, me.kind.r * 0.85); body.h = me.kind.h; };
 let near1 = null;
@@ -476,8 +528,8 @@ function steer(dt) {
   me.body.scale.set(up * (1 + flat * 0.5), up * (1 - flat), up * (1 + flat * 0.5));   // squash and stretch
 }
 function hurt(life = G.life - 1 / tough(me.kind)) {   // hit by a dart
-  G.life = life; hearts(); flash(); buzz(); me.wob = 1; G.stir = 1; if (S.obj.visible) { S.chase = true; S.cool = 1.4; }
-  if (left(life, me.kind) > 0) { hooks.fast = 1.4; G.dash = 1.8; } else if (!G.online) endHide(false);
+  G.life = life; hearts(); flash(); buzz(); navigator.vibrate?.(120); me.wob = 1; G.stir = 1; if (S.obj.visible) { S.chase = true; S.cool = 1.4; }
+  if (left(life, me.kind) > 0) { hooks.fast = 1.4; G.dash = Math.max(G.dash, 1.8); } else if (!G.online) endHide(false);
 }
 function music() {                         // risky: points for being heard
   if (!me || G.song > 0 || !(G.phase === 'survive' || G.phase === 'oseek')) return;
@@ -530,6 +582,7 @@ $('bShape').onclick = () => near1 && turnInto(near1);
 $('bPick').onclick = () => choose(true); $('bClose').onclick = () => choose(false);
 $('bSpin').onpointerdown = e => { e.preventDefault(); spin(0.2); turning = 1; };        // hold to keep turning
 for (const n of ['pointerup', 'pointercancel', 'pointerleave']) $('bSpin').addEventListener(n, () => (turning = 0));
+$('bBait').onclick = () => { bait(); $('c').focus(); };
 $('bSong').onclick = () => { music(); $('c').focus(); };
 { const f = $('fire'); let x = 0, y = 0;   // hold to fire, drag to aim
   f.addEventListener('pointerdown', e => { e.preventDefault(); f.setPointerCapture(e.pointerId); x = e.clientX; y = e.clientY; trigger = true; shoot(); });
@@ -556,7 +609,7 @@ function soloHide() {
 }
 function endHide(won, why = '') {
   const s = Math.round(FLEE_S - G.left); if (won) chime(); else buzz();
-  const points = ` Pontjaid: ${(won ? 3 : 0) + G.bonus}${G.bonus ? ` (ebből ${G.bonus} a zenéért)` : ''}.`;
+  const points = ` Pontjaid: ${(won ? 3 : 0) + G.bonus}${G.bonus ? ` (ebből ${G.bonus} zenéért és csaliért)` : ''}.`;
   card(won ? 'Megúsztad!' : 'Eltaláltak!', (won ? why || `${FLEE_S} másodpercig nem kapott el. Te voltál ${az(me.kind.name)}.` : `${s} másodpercig bírtad. Te voltál ${az(me.kind.name)}, itt: ${NAMES[roomOf(P.x, P.y)]}.`) + points, [['Újra elbújok', soloHide], ['Lobbi', menu, true]]);
 }
 
@@ -589,6 +642,8 @@ hooks.tick = dt => {
     if (t !== me && !t.found && !t.path) t.eyes.visible = t.wob > 0.35 && !!t.who;
   }
   if (G.phase === 'card' || G.phase === 'won' || mode.intro) return;
+  for (const t of extras) if (t.bait && !t.solid && Math.hypot(P.x - t.x, P.y - t.y) > t.r + body.r + 0.05) block(t);   // solid once its owner stepped out of it
+  starTick(dt); finale();
   if (!G.online) G.left -= dt; $('clock').textContent = Math.max(0, Math.ceil(G.left));
   if (G.online) { if (me) shapeButton(); return; }
   if (G.phase === 'hide') { shapeButton(); if (G.left <= 0) hidingOver(); }
@@ -596,7 +651,7 @@ hooks.tick = dt => {
     for (const t of hidden()) runner(t, dt);
     if (G.left <= 0) endSeek();
   } else if (G.phase === 'survive') {
-    if ((G.whistle -= dt) < 0) { G.whistle = WHISTLE_S; whistle(me); noise(P.x, P.y); }
+    if ((G.whistle = Math.min(G.whistle, G.left < 30 ? 10 : 99) - dt) < 0) { G.whistle = WHISTLE_S; whistle(me); noise(P.x, P.y); }
     shapeButton(); seekerTick(dt); if (G.phase !== 'survive') return;
     $('sus').firstElementChild.style.width = G.sus * 100 + '%'; $('sus').className = G.sus > 0.6 ? 'hot' : '';
     if (G.left <= 0) endHide(true);
@@ -610,7 +665,7 @@ export const playable = ready.then(() => {
   measure(); cover = cover.filter(o => !kinds.has(o.name)).concat(house.children.filter(o => o.name.endsWith('_Walls')), doors.map(d => d.node));
   floors = house.children.filter(o => /_Floor$|^Stairs_Steps|Rug|Mat/.test(o.name)); initGun(paint);
   survey(); buildSeeker(S); portraits();
-  Object.assign(window.__game, { arm, tough, left, hurt, aimedAt: (x, y) => pointed(x, y, 9), shoot, music, tapped, placeIn, flee, shut, G, S, KINDS, body, turnInto, choose, placeUp, fits, things, free, card, menu, route, place, blocksWay, me: () => me, hidden, headroom, roomOf, cover, soloHide, soloSeek, online });
+  Object.assign(window.__game, { stars, star, bait, arm, tough, left, hurt, aimedAt: (x, y) => pointed(x, y, 9), shoot, music, tapped, placeIn, flee, shut, G, S, KINDS, body, turnInto, choose, placeUp, fits, things, free, card, menu, route, place, blocksWay, me: () => me, hidden, headroom, roomOf, cover, soloHide, soloSeek, online });
   return true;
 });
-export { G, KINDS, NAMES, me, things, extras, gates, at, near, roomOf, place, make, dress, block, start, card, menu, hud, hide, seek, joinSeek, buildSeeker, pose, puff, chime, buzz, wake, az, soloSeek, soloHide, whistle, tune, pop, fly, hurt, hearts, flash, tough, left, struck };
+export { G, KINDS, NAMES, me, things, extras, gates, at, near, roomOf, place, make, dress, block, start, card, menu, hud, hide, seek, joinSeek, buildSeeker, pose, puff, chime, buzz, wake, az, soloSeek, soloHide, whistle, tune, pop, fly, hurt, hearts, flash, tough, left, struck, drop, unbait, star, unstar, stars, starSpot, prize, STARS, STAR_S };

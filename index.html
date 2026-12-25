@@ -30,10 +30,8 @@ button[aria-pressed=true]{background:var(--lamp);color:#2a1a05}
 #form label{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:15px;flex:1 1 180px}
 #form input{font:600 18px/1 "Figtree",system-ui,sans-serif;color:var(--ink);background:#203349;border:2px solid #47617d;border-radius:12px;height:52px;padding:0 14px;width:100%;user-select:text;-webkit-user-select:text}
 #form input:focus{outline:none;border-color:var(--lamp)}
-#form input.code{text-transform:uppercase;letter-spacing:.2em}
 #form .who{background:#203349;border-radius:12px;padding:10px 14px;font-weight:600}
 #form .who i{font-style:normal;color:var(--lamp);margin-left:8px}
-#form .big{flex:1 0 100%;font:700 44px/1 "Figtree",system-ui,sans-serif;letter-spacing:.16em;color:var(--lamp)}
 #go{align-self:flex-start;min-height:48px;padding:0 20px}
 #go:disabled{cursor:default}
 #start.solid{background:var(--night);justify-content:safe center}
@@ -42,6 +40,9 @@ button[aria-pressed=true]{background:var(--lamp);color:#2a1a05}
 #game button{pointer-events:auto}
 #top{position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;text-align:center;text-shadow:0 1px 6px #000,0 0 2px #000;width:max-content;max-width:52vw}
 #clock{font-size:34px;line-height:1.1;font-variant-numeric:tabular-nums}
+#clock.hot{color:#ff8a6b;animation:beat 1s infinite}
+@keyframes beat{0%{transform:scale(1.18)}40%{transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){#clock.hot{animation:none}}
 #goal{font-size:15px;font-weight:600}
 #sus{width:170px;height:12px;border-radius:6px;background:rgba(11,20,32,.7);margin-top:8px;overflow:hidden}
 #sus i{display:block;height:100%;width:0;background:var(--lamp)}
@@ -95,7 +96,7 @@ button[aria-pressed=true]{background:var(--lamp);color:#2a1a05}
 .grid button[aria-pressed=true]{background:var(--lamp)}
 .grid canvas{position:static;width:100%;height:auto;aspect-ratio:1;touch-action:pan-y;pointer-events:none}
 @media(min-height:481px){.touch #act{bottom:calc(172px + env(safe-area-inset-bottom))}}
-@media(max-height:480px){#fire{right:122px;bottom:24px}.touch #guns{flex-direction:row;right:12px;bottom:128px}.touch #side{right:122px;bottom:24px}.touch #game:not([hidden])~#hint{top:98px}#pick{max-height:92%}}
+@media(max-height:480px){#fire{right:122px;bottom:24px}.touch #guns{flex-direction:row;right:12px;bottom:128px}.touch #side{right:122px;bottom:24px}.touch #game:not([hidden])~#hint{top:122px;max-width:330px}#pick{max-height:92%}}
 .lab{position:absolute;transform:translate(-50%,-50%);min-height:44px;padding:0 12px;font-size:15px}
 [hidden]{display:none!important}
 </style>
@@ -113,8 +114,8 @@ button[aria-pressed=true]{background:var(--lamp);color:#2a1a05}
     <button id="bMenu">Menü</button>
   </div>
   <div id="game" hidden>
-    <div id="top"><b id="clock"></b><span id="goal"></span><span id="lives" hidden></span><div id="sus" hidden><i></i></div></div>
-    <div id="side"><button id="bShape"></button><button id="bPick">Átváltozás</button><button id="bSpin">Forgatás</button><button id="bSong" hidden>♪ Zene</button><button id="bDone">Elbújtam</button></div>
+    <div id="top"><b id="clock"></b><span id="goal"></span><span id="lives"></span><div id="sus" hidden><i></i></div></div>
+    <div id="side"><button id="bShape"></button><button id="bPick">Átváltozás</button><button id="bSpin">Forgatás</button><button id="bBait">Csali (2)</button><button id="bSong" hidden>♪ Zene</button><button id="bDone">Elbújtam</button></div>
     <button id="bQuit">Kilépés</button>
   </div>
   <div id="dot"></div>
@@ -135,7 +136,7 @@ button[aria-pressed=true]{background:var(--lamp);color:#2a1a05}
   <div id="menu"></div>
   <button id="go" class="quiet" disabled>Betöltés…</button>
 </div>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/","./net.js":"./net.js?v=2","./game.js":"./game.js?v=2","./app.js":"./app.js?v=2","./gun.js":"./gun.js?v=2"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/","./net.js":"./net.js?v=3","./game.js":"./game.js?v=3","./app.js":"./app.js?v=3","./gun.js":"./gun.js?v=3"}}</script>
 <script type="module">import './net.js';</script>
 </body>
 </html>

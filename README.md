@@ -2,7 +2,7 @@
 
 Bejárható 3D ház és bújócska a böngészőben, 2–8 telefonon.
 
-A bújók tárggyá változnak, futnak, ugrálnak és zenélnek, a vadász szivacslövővel keresi őket. A nagyobb tárgy több találatot bír, a rossz tárgyra leadott lövés egy életbe kerül. A szekrények nyithatók, kis tárgyként bele is lehet bújni.
+A bújók tárggyá változnak, futnak, ugrálnak és zenélnek, a vadász szivacslövővel keresi őket. A nagyobb tárgy több találatot bír, a rossz tárgyra leadott lövés egy életbe kerül. A szekrények nyithatók, kis tárgyként bele is lehet bújni. A bújók csalit hagyhatnak maguk után, a felbukkanó csillagokért pedig plusz élet jár.
 
 Aki megnyitja a meghívó linket, a közös lobbiba kerül, és bárki elindíthatja a kört. Egyedül is lehet gyakorolni, vadászként vagy bújóként.
 
