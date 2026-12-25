@@ -2,7 +2,8 @@
 // here and who the host is. The host's phone keeps the clock, the roles and the scores; if it is gone, the next one is host.
 import * as THREE from 'three';
 import { KEY, P, mode, scene, hooks, doors, setDoor, solids, support, hint } from './app.js';
-import { online, playable, G, KINDS, NAMES, me, extras, gates, roomOf, place, make, dress, block, start, card, soloSeek, soloHide, hide, seek, joinSeek, buildSeeker, pose, puff, chime, buzz, whistle, tune, pop, fly, hurt, hearts, flash, tough, left, struck, drop, unbait, star, unstar, stars, starSpot, prize, STARS, STAR_S } from './game.js';
+import './pad.js';
+import { online, playable, G, KINDS, NAMES, me, extras, gates, roomOf, place, make, dress, block, start, card, soloSeek, soloHide, hide, seek, joinSeek, buildSeeker, pose, puff, chime, buzz, whistle, tune, pop, fly, hurt, hearts, flash, tough, left, struck, drop, unbait, star, unstar, stars, starSpot, prize, STARS, STAR_S, put, nudge, acts } from './game.js';
 
 const $ = id => document.getElementById(id);
 const RELAY = 'wss://bujocska-szoba.botondjani.workers.dev/', HIDE_S = 45, CHASE_S = 187, LIVES = 5, HELPER = 3, WHISTLE_S = 30, COLORS = ['#e2483a', '#3f7fd0', '#3fa35a', '#e0a02c', '#9a5bc4', '#e0709c', '#2fa7a7', '#8a6a4a'];
@@ -70,7 +71,7 @@ function newRound() {
   hiders().forEach((p, i, a) => { p.next = 12 + (i + 1) * WHISTLE_S / a.length; });
   H.round++; start(); for (let i = 0; i < 10; i++) place();
   const decoys = extras.map(t => [KINDS.indexOf(t.kind), t.x, t.y, t.z, t.obj.rotation.y].map(v => Math.round(v * 1000) / 1000));
-  Object.assign(H, { phase: 'hide', left: HIDE_S, over: 0, baits: new Map(), n: 0, star: 6 }); H.last = { t: 'round', n: H.round, decoys }; all({ ...H.last, seekers: seekers() });
+  Object.assign(H, { phase: 'hide', left: HIDE_S, over: 0, moved: new Map(), out: new Map(), baits: new Map(), n: 0, star: 6 }); H.last = { t: 'round', n: H.round, decoys }; all({ ...H.last, seekers: seekers() });
 }
 function hello(p, m) {                     // somebody arrived, or came back
   to(p.id, { t: 'lobby', players: table() }); if (!running()) return;
@@ -78,7 +79,7 @@ function hello(p, m) {                     // somebody arrived, or came back
     p.lives = p.role === 'seek' ? p.lives : HELPER; p.role = 'seek'; to(p.id, { ...H.last, seekers: seekers() }); doors.forEach((d, i) => d.want !== d.home && to(p.id, { t: 'door', i, want: d.want }));
     p.tally ||= { shot: 0, star: 0, bait: 0, song: 0 }; if (!hiders().length) return finish();
   }
-  to(p.id, { t: 'sync', stars: [...stars].map(([i, s]) => [i, s.x, s.y]), baits: extras.filter(t => t.bait).map(t => [t.bait, KINDS.indexOf(t.kind), t.x, t.y, t.z, t.obj.rotation.y]) });
+  to(p.id, { t: 'sync', moved: [...H.moved].map(([k, v]) => [k, ...v]), stars: [...stars].map(([i, s]) => [i, s.x, s.y]), baits: extras.filter(t => t.bait).map(t => [t.bait, KINDS.indexOf(t.kind), t.x, t.y, t.z, t.obj.rotation.y]) });
   if (H.phase === 'seek') to(p.id, { t: 'seek', lives: p.lives });
 }
 function fromPlayer(p, m) {
@@ -88,6 +89,13 @@ function fromPlayer(p, m) {
   else if (m.t === 'go') newRound();
   else if (m.t === 'door') { if (doors[m.i]) all({ t: 'door', i: m.i, want: m.want ? 1 : 0 }); }
   else if (m.t === 'ready' && H.phase === 'hide') { p.ready = true; if (hiders().every(q => q.ready)) H.left = Math.min(H.left, 2); }
+  else if (m.t === 'move') {
+    if (!running() || !p.role || !Array.isArray(m.d)) return;
+    for (const [k, x, y] of m.d.slice(0, 12)) {
+      if (!/^[rdbh]\d{1,6}$/.test(k) || !(Math.abs(x) < 9 && Math.abs(y) < 6)) continue;
+      if (k[0] !== 'h') { H.moved.set(k, [x, y]); H.out.set(k, [x, y, p.id]); } else if (hiders().some(q => q.id === +k.slice(1))) to(+k.slice(1), { t: 'nudge', x, y });
+    }
+  }
   else if (m.t === 'bait') { if (running() && p.role === 'hide' && p.baits > 0 && p.s && KINDS[p.s[4]]) { p.baits--; H.baits.set(++H.n, p.id); all({ t: 'bait', d: [H.n, p.s[4], p.s[0], p.s[1], p.s[2], p.s[3]] }); } }
   else if (H.phase !== 'seek') return;
   else if (m.t === 'star') {
@@ -122,7 +130,7 @@ function hostBeat() {
   for (const p of [...H.players]) if (p.gone && t - p.gone > 8000) quit(p);
   if (!running()) { if (H.players.length > 1 && t - (H.pulse || 0) > 2000) { H.pulse = t; all({ t: 'here' }); } return; }
   H.left -= dt;
-  all({ t: 'st', left: Math.round(H.left * 100) / 100, s: H.players.filter(p => p.s).map(p => [p.id, ...p.s]) });
+  all({ t: 'st', left: Math.round(H.left * 100) / 100, s: H.players.filter(p => p.s).map(p => [p.id, ...p.s]), ...(H.out.size ? { v: [...H.out].map(([k, v]) => [k, ...v]) } : {}) }); H.out.clear();
   if (H.over > 0 && (H.over -= dt) <= 0) return finish();
   if (H.phase === 'hide' && H.left <= 0) { H.phase = 'seek'; H.left = CHASE_S; all({ t: 'seek' }); }
   else if (H.phase === 'seek') {
@@ -142,7 +150,8 @@ function show(m) {
   }
   else if (m.t === 'round') onRound(m);
   else if (m.t === 'seek') onSeek(m);
-  else if (m.t === 'st') { G.left = m.left; if (inRound()) for (const [id, ...s] of m.s) if (id !== my) seen(id, s); }
+  else if (m.t === 'st') { G.left = m.left; if (inRound()) for (const [id, ...s] of m.s) if (id !== my) seen(id, s); if (inRound()) for (const [k, x, y, by] of m.v || []) if (by !== my) { const t = named(k); if (t) glide.set(t, [x, y]); } }
+  else if (m.t === 'nudge') { if (me && inRound()) nudge(m.x, m.y); }
   else if (m.t === 'door') { if (doors[m.i]) setDoor(doors[m.i], m.want); }
   else if (m.t === 'whis') { if (id_(m)) { if (me) whistle(me); } else { const t = heardThing(m); if (t) whistle(t); } }
   else if (m.t === 'tune') { if (id_(m)) { if (me) { tune(me, m.n); G.bonus += m.plus; hint(`+${m.plus} pont`, 1000); } } else { const t = heardThing(m); if (t) tune(t, m.n); } }
@@ -154,7 +163,7 @@ function show(m) {
   else if (m.t === 'star') { if (inRound()) star(...m.d); }
   else if (m.t === 'took') unstar(m.i);
   else if (m.t === 'prize') { if (G.phase === 'oseek') prize(m.life, m.spot); }
-  else if (m.t === 'sync') { if (!host) { for (const i of [...stars.keys()]) unstar(i); for (const t of extras.filter(q => q.bait)) unbait(t); m.stars.forEach(d => star(...d)); m.baits.forEach(lay); } }
+  else if (m.t === 'sync') { if (!host) { for (const i of [...stars.keys()]) unstar(i); for (const t of extras.filter(q => q.bait)) unbait(t); m.stars.forEach(d => star(...d)); m.baits.forEach(lay); for (const [k, x, y] of m.moved) { const t = named(k); if (t) put(t, x, y); } } }
   else if (m.t === 'miss') {
     if (!inRound()) return;
     if (m.by !== my) return m.lives > 0 ? undefined : hint(`${nameOf(m.by)} kiesett.`, 2000);
@@ -163,11 +172,12 @@ function show(m) {
   else if (m.t === 'left') { forget(m.id); if (inRound()) hint(`${m.name} kilépett.`, 2500); }
   else if (m.t === 'end') onEnd(m);
 }
+const named = k => k[0] === 'r' ? KINDS[+k.slice(1)]?.one : extras.find(t => t.key === k);
 const lay = ([i, k, ...at]) => drop(i, KINDS[k], ...at);
 const id_ = m => m.id === my, heardThing = m => G.phase === 'oseek' && !mode.intro && reps.get(m.id)?.thing;
 function onRound(m) {
   start(); clearReps(); G.online = true; lobbyUp = false; round = m.n; role = m.seekers.includes(my) ? 'seek' : 'hide'; G.left = HIDE_S;
-  for (const [k, x, y, z, turn] of m.decoys) block(make(KINDS[k], x, y, turn, null, z));
+  m.decoys.forEach(([k, x, y, z, turn], i) => { const t = make(KINDS[k], x, y, turn, null, z); t.key = 'd' + i; block(t); });
   navigator.wakeLock?.request('screen').then(l => (wakeLock = l)).catch(() => {});
   if (role === 'seek') { card('Te vadászol!', 'Hunyj, a többiek most bújnak el.', [], true); G.phase = 'owait'; return; }
   hide(nameOf(my), HIDE_S, true); const a = my * 0.8; P.x = 2.2 + Math.cos(a) * 0.7; P.y = 1.8 + Math.sin(a) * 0.7;
@@ -200,7 +210,12 @@ function sign(text) {
 const loose = t => { if (t.solid) { solids.splice(solids.indexOf(t.solid), 1); t.solid = null; } };
 function dropThing(r) { if (!r.thing) return; loose(r.thing); scene.remove(r.thing.obj); for (const a of [extras, online.things]) { const i = a.indexOf(r.thing); if (i >= 0) a.splice(i, 1); } r.thing = null; }
 function forget(id) { const r = reps.get(id); if (!r) return; dropThing(r); if (r.fig) scene.remove(r.fig.obj); reps.delete(id); }
-const clearReps = () => { for (const id of [...reps.keys()]) forget(id); };
+const glide = new Map(), pushed = new Map();   // things others push, things pushed here
+function moved(t) {
+  if (t.pid !== undefined) reps.get(t.pid).push = [t.x, t.y, now() + 350]; else glide.delete(t);
+  pushed.set(t.pid !== undefined ? 'h' + t.pid : t.key, [t.x, t.y]);
+}
+const clearReps = () => { glide.clear(); pushed.clear(); for (const id of [...reps.keys()]) forget(id); };
 const hideNames = () => { for (const r of reps.values()) if (r.sign) r.sign.visible = role === 'hide'; };
 function seen(id, s) {                     // s = x, y, z, turn, shape (-1: a person), eyes open
   let r = reps.get(id); if (!r) reps.set(id, r = {});
@@ -223,7 +238,7 @@ function tick(dt) {
   if (G.phase === 'owait') $('how').textContent = `Hunyj, a többiek most bújnak el.\n${Math.max(0, Math.ceil(G.left))} másodperc`;
   if (role === 'seek' && G.phase === 'oseek' || G.phase === 'oseek') $('goal').textContent = role === 'hide' ? `Fuss! Pontok: ${G.bonus}` : `Még ${[...reps.values()].filter(r => r.thing && !r.thing.found).length} bújik`;
   for (const r of reps.values()) {
-    const s = r.to, o = r.thing || r.fig; if (!s || !o) continue;
+    const s = r.push?.[2] > now() && r.to ? [r.push[0], r.push[1], ...r.to.slice(2)] : r.to, o = r.thing || r.fig; if (!s || !o) continue;
     const far = Math.hypot(s[0] - o.x, s[1] - o.y), k = far > 1.5 ? 1 : Math.min(1, dt * 13);
     o.x += (s[0] - o.x) * k; o.y += (s[1] - o.y) * k; o.z += (s[2] - o.z) * k;
     if (r.thing) {
@@ -233,10 +248,11 @@ function tick(dt) {
       if (open) loose(o); else if (!o.solid) block(o);
     } else { o.yaw = toward(o.yaw, s[3], k); pose(o, dt, far > 0.03, 2); }
   }
+  for (const [t, [x, y]] of glide) { const k = Math.min(1, dt * 13), far = Math.hypot(x - t.x, y - t.y); put(t, t.x + (x - t.x) * k, t.y + (y - t.y) * k); if (far < 0.004) glide.delete(t); }
   since += dt; if (since < 0.1 || G.phase === 'owait') return; since = 0;
-  const q = v => Math.round(v * 1000) / 1000;
-  const s = [q(P.x), q(P.y), q(P.z), q(me ? me.obj.rotation.y : P.yaw), me ? KINDS.indexOf(me.kind) : -1, me && G.stir > 0 ? 1 : 0], now = performance.now();
-  if (s.join() === sent && now - sentAt < 1000) return; sent = s.join(); sentAt = now; send({ t: 's', s });   // standing still costs nothing
+  const q = v => Math.round(v * 1000) / 1000; if (pushed.size) { send({ t: 'move', d: [...pushed].map(([k, v]) => [k, ...v.map(q)]) }); pushed.clear(); }
+  const s = [q(P.x), q(P.y), q(P.z), q(me ? me.obj.rotation.y : P.yaw), me ? KINDS.indexOf(me.kind) : -1, me && G.stir > 0 ? 1 : 0], t = now();
+  if (s.join() === sent && t - sentAt < 1000) return; sent = s.join(); sentAt = t; send({ t: 's', s });   // standing still costs nothing
 }
 const bait = () => send({ t: 'bait' }), take = i => send({ t: 'star', i }), hit = (t, d) => send({ t: 'hit', id: t.pid, d }), music = () => send({ t: 'music' });
 const shot = (a, ends, g) => { const q = v => v.toArray().map(n => Math.round(n * 100) / 100); send({ t: 'shot', a: q(a), b: ends.map(q), g }); };
@@ -248,7 +264,7 @@ function field(text, value, cls, max) { const l = document.createElement('label'
 function front(...args) { card(...args); $('go').hidden = false; $('game').hidden = true; hooks.on = false; }   // with the house behind it, free to look around
 function ask(note = '') {                  // the only question: your name
   lobbyUp = false; const [l, i] = field('Neved', name, '', 14);
-  const enter = () => { const n = i.value.trim(); if (!n) { i.focus(); return void ($('how').textContent = 'Előbb írd be a neved!'); } if (n !== name || !ws) { keep(always, 'nev', name = n); connect(); } lobbyCard(); };
+  const enter = () => { const n = i.value.trim() || (acts.pad ? 'Játékos' + Math.floor(Math.random() * 90 + 10) : ''); if (!n) { i.focus(); return void ($('how').textContent = 'Előbb írd be a neved!'); } if (n !== name || !ws) { keep(always, 'nev', name = n); connect(); } lobbyCard(); };
   i.onkeydown = e => { if (e.key === 'Enter') enter(); };
   front('Bújócska', note || 'Írd be a neved, és már bent is vagy a lobbiban.', [['Belépek', enter]], false, [l]);
 }
@@ -273,5 +289,5 @@ function leave() { G.online = false; role = ''; hangUp(); clearTimeout(retry); H
 hooks.door = (i, want) => G.online && send({ t: 'door', i, want });
 $('go').addEventListener('click', () => (lobbyUp = false));
 
-Object.assign(online, { open, tick, hit, miss, shot, music, bait, star: take, done, leave });
+Object.assign(online, { open, tick, hit, miss, shot, music, bait, star: take, moved, done, leave });
 playable.then(ok => ok && open());

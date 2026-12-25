@@ -18,7 +18,7 @@ const ROOMS = [                           // [id, name, x0, x1, y0, y1, probe he
 ];
 const roomAt = (x, y) => ROOMS.find(r => x >= r[2] && x <= r[3] && y >= r[4] && y <= r[5]);
 // The game (game.js) fills these in while a round is on.
-export const hooks = { on: false, move: null, tick: null, view: null, tap: null, key: null, light: null, arrived: null, jumped: null, landed: null, door: null, creak: null, fast: 1 };
+export const hooks = { on: false, move: null, tick: null, view: null, tap: null, key: null, light: null, arrived: null, jumped: null, landed: null, door: null, creak: null, push: null, pad: null, fast: 1 };
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true, powerPreference: 'high-performance' });
@@ -64,7 +64,7 @@ export const KEY = link.get('k') || saved || '';
 addEventListener('hashchange', () => location.reload());
 let secret;
 async function bytes(url, total, onProgress) {
-  const res = await fetch(url + '.enc');
+  const res = await fetch(url + '.enc' + (url === 'height.png' ? '?v=5' : ''));
   if (!res.ok) throw new Error(url + ' ' + res.status);
   const reader = res.body.getReader(), parts = [];
   let n = 0;
@@ -142,7 +142,7 @@ async function load() {
       o.castShadow = o.receiveShadow = !/leaf|emit|glass/.test(o.material.name || 'glass');
       o.geometry.computeBoundingBox(); box.union(o.geometry.boundingBox);
     });
-    if (name.endsWith('_Ceiling')) ceilings.push(node);
+    if (name.endsWith('_Ceiling')) ceilings.push(node); if (name.endsWith('_Walls')) lintels.push(node);
     if (/_Ceiling|StringLights|Lamp$|_Lamp_|CeilingLamp|SkyPoster/.test(name) && !/Leather/.test(name)) hideInMap.push(node);
     if (!u.door && u.solid && box.max.y > 0.2) solids.push({ node, box, inv: new THREE.Matrix4() });
     if (u.door) {
@@ -196,10 +196,11 @@ function cells(x, y, rad, fn) {
 }
 const over = (r, x, y, m = 0) => x > r[0] - m && x < r[1] + m && y > r[2] - m && y < r[3] + m;
 const closetAt = (x, y) => closets.find(c => over(c.i, x, y, 0.06));
+export const self = { not: null };          // a thing being pushed must not bump into itself
 function support(x, y, z, rad = size().r) { // height of what is under the feet
   const step = size().step; let s = floorZ(x, y);
   cells(x, y, rad * 0.6, k => { const t = MAP.top[k]; if (t > s && t <= z + step) s = t; });
-  for (const { dyn: t } of solids) if (t && t.z + t.flat <= z + step && Math.hypot(t.x - x, t.y - y) < t.r * 0.8 + rad * 0.5) s = Math.max(s, t.z + t.flat);
+  for (const { dyn: t } of solids) if (t && t !== self.not && t.z + t.flat <= z + step && Math.hypot(t.x - x, t.y - y) < t.foot + rad * 0.5) s = Math.max(s, t.z + t.flat);
   for (const c of closets) if (c.z[2] <= z + step && over(c.o, x, y, rad * 0.5)) s = Math.max(s, c.z[2]);
   return s;
 }
@@ -225,7 +226,7 @@ function collide(rad, z = P.z, h = size().h) {
     for (const q of closets) if ((h > 1.5 || z + h - 0.02 > q.z[1]) && z + step < q.z[2]) pushOut(...q.o, rad);   // people and tall objects stay out
     for (const s of solids) {
       if (s.dyn) {
-        const t = s.dyn, R = t.r * 0.8 + rad, dx = P.x - t.x, dy = P.y - t.y, d = Math.hypot(dx, dy) || 1e-3;
+        const t = s.dyn; if (t === self.not) continue; const R = t.foot + rad, dx = P.x - t.x, dy = P.y - t.y, d = Math.hypot(dx, dy) || 1e-3;
         if (d < R && t.z + t.flat > z + step && t.z < z + h) { P.x = t.x + dx / d * R; P.y = t.y + dy / d * R; }
         continue;
       }
@@ -241,16 +242,32 @@ function collide(rad, z = P.z, h = size().h) {
     }
   }
 }
+function lean(rad, share) {                // walking into something loose moves it
+  const { step, h } = size();
+  for (const { dyn: t } of solids) {
+    if (!t) continue; const R = t.foot + rad, dx = t.x - P.x, dy = t.y - P.y, d = Math.hypot(dx, dy) || 1e-3;
+    if (d < R && t.z + t.flat > P.z + step && t.z < P.z + h) hooks.push(t, dx / d * (R - d) * share, dy / d * (R - d) * share);
+  }
+}
+function buried(x, y, z, h) {              // is this point inside furniture?
+  const { x0, y0, c, w } = MAP, k = Math.floor((y - y0) / c) * w + Math.floor((x - x0) / c); return MAP.top[k] > z + size().step && MAP.low[k] < z + h - 0.02;
+}
+const lintels = [];                        // the walls themselves: above the doors only they are in the way
+function above(x, y, r, h) {               // too high for a doorway
+  if (P.z + h < 1.95) return false; const dx = P.x - x, dy = P.y - y, d = Math.hypot(dx, dy); if (d < 1e-5) return false;
+  ray.set(v3.set(x, P.z + h - 0.04, -y), new THREE.Vector3(dx / d, 0, -dy / d)); ray.far = d + r; return ray.intersectObjects(lintels, true).length > 0;
+}
 const inWall = rad => walls.some(([x0, x1, y0, y1]) => Math.hypot(P.x - Math.max(x0, Math.min(P.x, x1)), P.y - Math.max(y0, Math.min(P.y, y1))) < rad);
 function move(wx, wy, dt) {                // walk, slide along things, jump, land
   const b = size(), quick = Math.min(1, dt * (P.ground ? 13 : 6)); P.vx += (wx - P.vx) * quick; P.vy += (wy - P.vy) * quick;
-  const n = Math.max(1, Math.ceil(Math.hypot(P.vx, P.vy) * dt / (mode.tiny ? 0.015 : 0.07))), low = hooks.move ? b.h : Math.min(b.h, 0.6);   // people duck, objects cannot
+  const n = Math.max(1, Math.ceil(Math.hypot(P.vx, P.vy) * dt / Math.min(0.07, b.r / 2))), low = hooks.move ? b.h : Math.min(b.h, 0.6);   // people duck, objects cannot
   let room = headroom(P.x, P.y, P.z);
   // pushing on without getting anywhere: the game may lift the player out of a gap
   if (Math.hypot(P.x - P.ax, P.y - P.ay) < 0.35) { if (wx || wy) P.held += dt; if (P.held > 2.5) { P.held = 0; hooks.trapped?.(); } } else { P.held = 0; P.ax = P.x; P.ay = P.y; }
   for (let i = 0; i < n; i++) {
-    const x = P.x, y = P.y; P.x += P.vx * dt / n; P.y += P.vy * dt / n; collide(b.r);
+    const x = P.x, y = P.y; P.x += P.vx * dt / n; P.y += P.vy * dt / n; if (hooks.push && !mode.tiny) lean(b.r, hooks.move ? 0.45 : 0.75); collide(b.r);
     if (Math.hypot(P.x - x, P.y - y) > 0.12 || inWall(b.r * 0.7)) { P.x = x; P.y = y; collide(b.r); if (inWall(b.r * 0.7) || Math.hypot(P.x - x, P.y - y) > 0.12) { P.x = x; P.y = y; } }   // never squeezed through a wall
+    if ((buried(P.x, P.y, P.z, b.h) && !buried(x, y, P.z, b.h)) || above(x, y, b.r, b.h)) { P.x = x; P.y = y; }
     const now = headroom(P.x, P.y, P.z);
     if ((now < low && now < room) || floorZ(P.x, P.y) > P.z + b.step + 0.02) { P.x = x; P.y = y; } else room = now;
   }
@@ -387,7 +404,7 @@ addEventListener('resize', resize);
 let last = 0, slow = 0, introT = 0, doorTick = 0;
 function frame(now) {
   requestAnimationFrame(frame);
-  const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now;
+  const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now; hooks.pad?.(dt);
   if (mode.play && raw < 0.5) { slow = slow * 0.97 + raw * 0.03; if (slow > 0.034 && ratio > 1) { ratio = Math.max(1, ratio - 0.25); slow = 0.02; resize(); } }
 
   for (const d of doors) if (d.t !== d.want) {
@@ -457,4 +474,4 @@ export const ready = (KEY ? load() : Promise.reject(new Error('kulcs'))).then(()
   window.__game = { solids, hooks, stick, keys, P, MAP, support, roof, jump, move, floorZ, closets, closetAt, doorAhead, mode, setMap, collide, spots, doors, useDoor, scene, cam, renderer };
 }).catch(e => { if (e.message === 'kulcs') return askKey(!!KEY); $('go').textContent = 'Nem sikerült betölteni'; $('how').textContent = 'A modell betöltése megszakadt. Frissítsd az oldalt. (' + e.message + ')'; });
 
-export { turn, closets, closetAt, doorAt, doorAhead, useDoor, setDoor, P, MAP, body, mode, scene, cam, ray, keys, renderer, spots, solids, doors, ceilings, shiny, touch, collide, cells, support, roof, move, jump, headroom, floorZ, hint, setMap };
+export { stick, turn, closets, closetAt, doorAt, doorAhead, useDoor, setDoor, P, MAP, body, mode, scene, cam, ray, keys, renderer, spots, solids, doors, ceilings, shiny, touch, collide, cells, support, roof, move, jump, headroom, floorZ, hint, setMap };

@@ -99,6 +99,9 @@ button[aria-pressed=true]{background:var(--lamp);color:#2a1a05}
 .grid button[aria-pressed=true]{background:var(--lamp)}
 .grid canvas{position:static;width:100%;height:auto;aspect-ratio:1;touch-action:pan-y;pointer-events:none}
 @media(min-height:521px),(orientation:portrait){.touch #act{bottom:calc(172px + env(safe-area-inset-bottom))}}
+.pad #stick,.pad #jump,.pad #fire{display:none}
+.pad :focus{outline:3px solid var(--lamp);outline-offset:2px}
+.pad canvas:focus{outline:none}
 #turn{position:absolute;inset:0;border-radius:0;background:rgba(11,20,32,.93);display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;font-weight:400;animation:late 1.2s}
 #turn b{font-size:26px}
 @keyframes late{0%,80%{opacity:0}}
@@ -168,7 +171,7 @@ button[aria-pressed=true]{background:var(--lamp);color:#2a1a05}
   <div id="menu"></div>
   <button id="go" class="quiet" disabled>Betöltés…</button>
 </div>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/","./net.js":"./net.js?v=4","./game.js":"./game.js?v=4","./app.js":"./app.js?v=4","./gun.js":"./gun.js?v=4"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/","./net.js":"./net.js?v=5","./game.js":"./game.js?v=5","./app.js":"./app.js?v=5","./pad.js":"./pad.js?v=5","./gun.js":"./gun.js?v=5"}}</script>
 <script type="module">import './net.js';</script>
 </body>
 </html>
