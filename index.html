@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Felső szint</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#0b1420">
+<style>
+:root{color-scheme:dark;--ink:#fff6e6;--night:#0b1420;--lamp:#ffc46b;--teal:#8fc4d2}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--night);color:var(--ink);font:16px/1.45 "Figtree",system-ui,sans-serif;overscroll-behavior:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+button{font:600 16px/1 "Figtree",system-ui,sans-serif;color:var(--ink);background:rgba(11,20,32,.74);border:0;border-radius:12px;min-height:46px;padding:0 16px;cursor:pointer;touch-action:manipulation}
+button:hover{background:rgba(28,46,66,.9)}
+button:focus-visible{outline:3px solid var(--lamp);outline-offset:2px}
+button[aria-pressed=true]{background:var(--lamp);color:#2a1a05}
+#start{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:safe flex-end;overflow-y:auto;padding:24px clamp(20px,6vw,72px) clamp(28px,8vh,72px);background:linear-gradient(0deg,rgba(11,20,32,.94) 0,rgba(11,20,32,.62) 42%,rgba(11,20,32,0) 72%)}
+#start h1{font:700 clamp(40px,9vw,52px)/1.05 "Figtree",system-ui,sans-serif;margin:0 0 10px}
+#start p{margin:0 0 20px;max-width:46ch}
+#menu{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 12px;max-width:640px}
+#menu button{background:var(--lamp);color:#2a1a05;min-height:54px;padding:0 22px;font-size:18px}
+#menu button:hover{background:#ffd692}
+#menu button.quiet,#go{background:rgba(143,196,210,.18);color:var(--ink);font-size:16px}
+#menu button.quiet:hover,#go:hover{background:rgba(143,196,210,.34)}
+#menu button[aria-pressed=true]{background:var(--teal);color:#0b1420}
+#how{white-space:pre-line}
+#form:empty{display:none}
+#form{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 16px;max-width:640px}
+#form label{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:15px;flex:1 1 180px}
+#form input{font:600 18px/1 "Figtree",system-ui,sans-serif;color:var(--ink);background:#203349;border:2px solid #47617d;border-radius:12px;height:52px;padding:0 14px;width:100%;user-select:text;-webkit-user-select:text}
+#form input:focus{outline:none;border-color:var(--lamp)}
+#form input.code{text-transform:uppercase;letter-spacing:.2em}
+#form .who{background:#203349;border-radius:12px;padding:10px 14px;font-weight:600}
+#form .who i{font-style:normal;color:var(--lamp);margin-left:8px}
+#form .big{flex:1 0 100%;font:700 44px/1 "Figtree",system-ui,sans-serif;letter-spacing:.16em;color:var(--lamp)}
+#go{align-self:flex-start;min-height:48px;padding:0 20px}
+#go:disabled{cursor:default}
+#start.solid{background:var(--night);justify-content:safe center}
+#start>*{flex-shrink:0}
+#hud>#game{position:absolute;inset:0;pointer-events:none}
+#game button{pointer-events:auto}
+#top{position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;text-align:center;text-shadow:0 1px 6px #000,0 0 2px #000;width:max-content;max-width:52vw}
+#clock{font-size:34px;line-height:1.1;font-variant-numeric:tabular-nums}
+#goal{font-size:15px;font-weight:600}
+#sus{width:170px;height:12px;border-radius:6px;background:rgba(11,20,32,.7);margin-top:8px;overflow:hidden}
+#sus i{display:block;height:100%;width:0;background:var(--lamp)}
+#sus.hot i{background:#ff5a3c}
+#side{position:absolute;right:12px;bottom:76px;display:flex;flex-direction:column;gap:8px;align-items:stretch;max-width:46vw}
+#bDone{background:var(--lamp)!important;color:#2a1a05}
+#side button{line-height:1.15;padding:6px 14px}
+@media(max-width:600px){#top{top:42px}}
+#bQuit{position:absolute;top:10px;right:10px}
+#bar{height:6px;max-width:340px;border-radius:3px;background:#33465a;overflow:hidden;margin:0 0 18px}
+#bar i{display:block;height:100%;width:0;background:var(--lamp)}
+#hud{position:fixed;inset:0;pointer-events:none}
+#hud>*{pointer-events:auto}
+#room{position:absolute;top:14px;left:16px;font-weight:600;font-size:18px;text-shadow:0 1px 6px #000,0 0 2px #000;pointer-events:none}
+#tools{position:absolute;top:10px;right:10px;display:flex;flex-direction:column;gap:8px;align-items:stretch}
+#act{position:absolute;left:50%;bottom:calc(9vh + 10px);transform:translateX(-50%)}
+#hint{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);text-align:center;font-size:15px;background:rgba(11,20,32,.72);border-radius:12px;padding:8px 14px;pointer-events:none;transition:opacity .6s;opacity:0}
+#dot{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:rgba(255,246,230,.75);pointer-events:none}
+#stick{position:absolute;left:90px;top:calc(100% - 104px - env(safe-area-inset-bottom));width:120px;height:120px;margin:-60px;border-radius:50%;border:2px solid rgba(255,246,230,.45);background:rgba(11,20,32,.3);pointer-events:none;opacity:.6}
+#stick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:rgba(255,246,230,.8)}
+#stick.held{opacity:1}
+#stick.run{border-color:var(--lamp)}
+#stick.run i{background:var(--lamp)}
+#jump{position:absolute;right:22px;bottom:calc(44px + env(safe-area-inset-bottom));width:88px;height:88px;padding:0;border-radius:50%;display:grid;place-items:center;touch-action:none}
+#jump:active{background:var(--lamp);color:#2a1a05}
+#bSpin{touch-action:none}
+.touch #side{bottom:calc(148px + env(safe-area-inset-bottom))}
+.touch #act{bottom:calc(66px + env(safe-area-inset-bottom));max-width:calc(100% - 290px);line-height:1.15;padding:6px 12px}
+.touch #hint{bottom:calc(190px + env(safe-area-inset-bottom))}
+.touch #game:not([hidden])~#hint{top:142px;bottom:auto;max-width:min(360px,calc(100% - 32px))}
+#pick{position:absolute;left:0;right:0;bottom:0;max-height:min(74%,620px);overflow-y:auto;overscroll-behavior:contain;background:#101d2c;border-radius:18px 18px 0 0;padding:0 14px calc(16px + env(safe-area-inset-bottom));max-width:760px;margin:0 auto;touch-action:pan-y}
+#pickHead{position:sticky;top:0;background:#101d2c;display:flex;justify-content:space-between;align-items:center;padding:12px 2px 8px;font-size:20px;z-index:1}
+#pick p{margin:6px 2px 8px;color:var(--teal);font-weight:600;font-size:15px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:8px;margin-bottom:10px}
+.grid button{display:flex;flex-direction:column;align-items:center;gap:6px;padding:0 0 9px;background:#203349;font-size:14px;line-height:1.15;overflow:hidden;touch-action:pan-y}
+.grid button:hover{background:#2c4562}
+.grid button[aria-pressed=true]{background:var(--lamp)}
+.grid canvas{position:static;width:100%;height:auto;aspect-ratio:1;touch-action:pan-y;pointer-events:none}
+@media(max-height:480px){.touch #side{right:122px;bottom:24px}.touch #game:not([hidden])~#hint{top:98px}#pick{max-height:92%}}
+.lab{position:absolute;transform:translate(-50%,-50%);min-height:44px;padding:0 12px;font-size:15px}
+[hidden]{display:none!important}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&display=swap">
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="A felső szint bejárható 3D modellje"></canvas>
+<div id="hud" hidden>
+  <div id="room" aria-live="polite"></div>
+  <div id="tools">
+    <button id="bMap" aria-pressed="false">Alaprajz</button>
+    <button id="bDark" aria-pressed="false">Villany le</button>
+    <button id="bTiny" aria-pressed="false">Játékfigura-méret</button>
+    <button id="bMenu">Menü</button>
+  </div>
+  <div id="game" hidden>
+    <div id="top"><b id="clock"></b><span id="goal"></span><div id="sus" hidden><i></i></div></div>
+    <div id="side"><button id="bShape"></button><button id="bPick">Átváltozás</button><button id="bSpin">Forgatás</button><button id="bDone">Elbújtam</button></div>
+    <button id="bQuit">Kilépés</button>
+  </div>
+  <div id="dot"></div>
+  <button id="act" hidden></button>
+  <div id="hint"></div>
+  <div id="stick" hidden><i></i></div>
+  <button id="jump" hidden aria-label="Ugrás"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l7-7 7 7M12 6v13"/></svg></button>
+  <div id="pick" hidden><div id="pickHead"><b>Mivé változol?</b><button id="bClose">Bezárás</button></div><p id="fitName">Ebbe a szobába illik</p><div id="fit" class="grid"></div><p>Máshová való</p><div id="rest" class="grid"></div></div>
+  <div id="labels"></div>
+</div>
+<div id="start">
+  <h1 id="title">Bújócska a felső szinten</h1>
+  <p id="how">Aki bújik, tárggyá változik, és bútorokra is felugorhat. Aki keres, annak ki kell szúrnia, melyik szék, kuka vagy hátizsák nem oda való.</p>
+  <div id="bar" role="progressbar" aria-label="Betöltés"><i></i></div>
+  <div id="form"></div>
+  <div id="menu"></div>
+  <button id="go" class="quiet" disabled>Betöltés…</button>
+</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+<script src="peerjs.min.js"></script>
+<script type="module" src="net.js"></script>
+</body>
+</html>
