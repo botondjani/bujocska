@@ -5,7 +5,7 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 // Plan coordinates: x = east, y = north (metres), z = up. Three.js: (x, z, -y).
 const $ = id => document.getElementById(id);
 const LM_SCALE = 4;                       // light maps store value / 4
-const GLB_BYTES = 9678416;
+const GLB_BYTES = 9745336;
 const ROOMS = [                           // [id, name, x0, x1, y0, y1, probe height]
   ['Stairs', 'Lépcső', 1.36, 2.66, -3.6, 0, 0.6],
   ['Hall', 'Nagy közös tér', 0, 4.5, 0, 5.1, 1.5],
@@ -18,7 +18,7 @@ const ROOMS = [                           // [id, name, x0, x1, y0, y1, probe he
 ];
 const roomAt = (x, y) => ROOMS.find(r => x >= r[2] && x <= r[3] && y >= r[4] && y <= r[5]);
 // The game (game.js) fills these in while a round is on.
-export const hooks = { on: false, move: null, tick: null, view: null, tap: null, key: null, light: null, arrived: null, jumped: null, landed: null, door: null };
+export const hooks = { on: false, move: null, tick: null, view: null, tap: null, key: null, light: null, arrived: null, jumped: null, landed: null, door: null, creak: null, fast: 1 };
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true, powerPreference: 'high-performance' });
@@ -42,7 +42,7 @@ torch.shadow.normalBias = 0.02;
 cam.add(torch, torch.target);
 
 // ---------- model ----------
-let walls = [], doors = [], solids = [], ceilings = [], hideInMap = [];
+let walls = [], closets = [], doors = [], solids = [], ceilings = [], hideInMap = [];
 const lit = [], glow = [], shiny = [];
 const cubes = {};
 
@@ -123,6 +123,7 @@ async function load() {
   const gltf = await new GLTFLoader().parseAsync(buf, '');
   const root = gltf.scene;
   walls = JSON.parse(root.userData.walls || gltf.parser.json.scenes[0].extras.walls);
+  closets = JSON.parse(gltf.parser.json.scenes[0].extras.closets);   // wardrobes one can climb into: i = inside, o = outside [x0,x1,y0,y1], z = [floor, lid, top]
   for (const id of ids) cubes[id] = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   const cache = new Map();
   let mirror;
@@ -143,11 +144,14 @@ async function load() {
     });
     if (name.endsWith('_Ceiling')) ceilings.push(node);
     if (/_Ceiling|StringLights|Lamp$|_Lamp_|CeilingLamp|SkyPoster/.test(name) && !/Leather/.test(name)) hideInMap.push(node);
-    if (u.solid && box.max.y > 0.2) solids.push({ node, box, door: !!u.door, inv: new THREE.Matrix4() });
+    if (!u.door && u.solid && box.max.y > 0.2) solids.push({ node, box, inv: new THREE.Matrix4() });
     if (u.door) {
       node.rotation.setFromQuaternion(node.quaternion, 'YXZ');   // keeps the hinge angle in .y beyond 90 degrees
-      const open = node.rotation.y; doors.push({ node, open, closed: open - THREE.MathUtils.degToRad(u.door), t: 1, want: 1 });
+      const open = node.rotation.y; const a = THREE.MathUtils.degToRad(u.door), shut = u.cab && !u.ajar;     // wardrobes start closed, a few stood ajar
+      const d = { node, cab: u.cab, home: shut ? 0 : 1, open: shut ? open + a : open, closed: shut ? open : open - a, t: shut ? 0 : 1, want: shut ? 0 : 1, mid: box.getCenter(new THREE.Vector3()), low: box.min.y, high: box.max.y };
+      doors.push(d); for (const c of closets) if (u.cab?.startsWith(c.n)) (c.doors ||= []).push(d);
     }
+    if (u.door) solids.push({ node, box, door: doors.at(-1), inv: new THREE.Matrix4() });
     if (name === 'Bath_Mirror_Surface') mirror = node;
   }
   scene.add(root);
@@ -190,15 +194,19 @@ function cells(x, y, rad, fn) {
     if ((x - cx) ** 2 + (y - cy) ** 2 < rad * rad) fn(j * w + i, x0 + i * c, y0 + j * c);
   }
 }
+const over = (r, x, y, m = 0) => x > r[0] - m && x < r[1] + m && y > r[2] - m && y < r[3] + m;
+const closetAt = (x, y) => closets.find(c => over(c.i, x, y, 0.06));
 function support(x, y, z, rad = size().r) { // height of what is under the feet
   const step = size().step; let s = floorZ(x, y);
   cells(x, y, rad * 0.6, k => { const t = MAP.top[k]; if (t > s && t <= z + step) s = t; });
   for (const { dyn: t } of solids) if (t && t.z + t.flat <= z + step && Math.hypot(t.x - x, t.y - y) < t.r * 0.8 + rad * 0.5) s = Math.max(s, t.z + t.flat);
+  for (const c of closets) if (c.z[2] <= z + step && over(c.o, x, y, rad * 0.5)) s = Math.max(s, c.z[2]);
   return s;
 }
 function roof(x, y, z, rad = size().r) {   // free height above z: ceiling or the underside of a table
   const step = size().step; let top = z + headroom(x, y, z);
   cells(x, y, rad, k => { if (MAP.top[k] > z + step && MAP.low[k] > z + 0.01) top = Math.min(top, MAP.low[k]); });
+  for (const c of closets) if (c.z[1] > z + 0.01 && over(c.o, x, y)) top = Math.min(top, c.z[1]);
   return top - z;
 }
 function pushOut(x0, x1, y0, y1, rad) {
@@ -214,6 +222,7 @@ function collide(rad, z = P.z, h = size().h) {
     let near = 1e9, nx, ny;                // the closest cell first: no snagging along straight edges
     cells(P.x, P.y, rad, (n, x, y) => { if (MAP.top[n] <= z + step || MAP.low[n] >= z + h - 0.02) return; const d = Math.hypot(P.x - Math.max(x, Math.min(P.x, x + c)), P.y - Math.max(y, Math.min(P.y, y + c))) + Math.hypot(P.x - x - c / 2, P.y - y - c / 2) * 1e-3; if (d < near) { near = d; nx = x; ny = y; } });
     if (near < 1e9) pushOut(nx, nx + c, ny, ny + c, rad);
+    for (const q of closets) if ((h > 1.5 || z + h - 0.02 > q.z[1]) && z + step < q.z[2]) pushOut(...q.o, rad);   // people and tall objects stay out
     for (const s of solids) {
       if (s.dyn) {
         const t = s.dyn, R = t.r * 0.8 + rad, dx = P.x - t.x, dy = P.y - t.y, d = Math.hypot(dx, dy) || 1e-3;
@@ -221,6 +230,7 @@ function collide(rad, z = P.z, h = size().h) {
         continue;
       }
       if (!s.door) continue;
+      if (z + step > s.node.position.y + s.door.high || z + h < s.node.position.y + s.door.low) continue;
       const b = s.box; v3.set(P.x, s.node.position.y, -P.y).applyMatrix4(s.inv);
       const cx = Math.max(b.min.x, Math.min(v3.x, b.max.x)), cz = Math.max(b.min.z, Math.min(v3.z, b.max.z));
       let dx = v3.x - cx, dz = v3.z - cz, d = Math.hypot(dx, dz);
@@ -265,7 +275,7 @@ addEventListener('keydown', e => {
   if (/Arrow|Space/.test(e.code)) e.preventDefault();
   if (e.code === 'Space' && !e.repeat) return jump();
   if (hooks.key?.(e.code)) return;
-  if (e.code === 'KeyE') useDoor(doorAhead());
+  if (e.code === 'KeyE' || (hooks.on && e.code === 'KeyF')) useDoor(doorAhead());
   if (hooks.on) return;
   if (e.code === 'KeyM') $('bMap').click();
   if (e.code === 'KeyF') $('bDark').click();
@@ -314,16 +324,20 @@ function doorAt(nx, ny) {
   const h = ray.intersectObjects(doors.map(d => d.node), true)[0];
   return h && doors.find(d => d.node === h.object || d.node === h.object.parent);
 }
-function doorAhead() {                     // the door looked at, else the nearest one in front
-  const hit = doorAt(0, 0); if (hit) return hit;
-  let best, bd = 1.5;
+function doorAhead() {                     // the door looked at, else the nearest one in front (an object just needs to be near)
+  const prop = !!hooks.move, hit = !prop && doorAt(0, 0); if (hit) return hit;
+  let best, bd = prop ? 1.15 : 1.5;
   for (const d of doors) {
-    const dx = d.node.position.x - P.x, dy = -d.node.position.z - P.y, r = Math.hypot(dx, dy);
-    if (r < bd && (dx * -Math.sin(P.yaw) + dy * Math.cos(P.yaw)) / r > 0.35) { best = d; bd = r; }
+    v3.copy(d.mid).applyMatrix4(d.node.matrixWorld); const dx = v3.x - P.x, dy = -v3.z - P.y, r = Math.hypot(dx, dy) || 0.01;
+    if (r < bd && (prop || (dx * -Math.sin(P.yaw) + dy * Math.cos(P.yaw)) / r > 0.35)) { best = d; bd = r; }
   }
   return best;
 }
-const useDoor = d => { if (d) { d.want = d.want ? 0 : 1; hooks.door?.(doors.indexOf(d), d.want); } };
+function setDoor(d, want) { if (d.want === want) return; d.want = want; hooks.creak?.(d); }
+function useDoor(d) {                      // both wings of a wardrobe move together
+  if (!d) return; const want = d.want ? 0 : 1;
+  for (const q of doors) if (q === d || (d.cab && q.cab === d.cab)) { setDoor(q, want); hooks.door?.(doors.indexOf(q), want); }
+}
 
 // ---------- modes ----------
 let dim = 1;                               // 1 = lamps on, 0 = off
@@ -336,7 +350,7 @@ $('bTiny').onclick = () => {
 };
 $('bMap').onclick = () => setMap(!mode.map);
 $('jump').addEventListener('pointerdown', e => { e.preventDefault(); jump(); });
-$('act').onclick = () => useDoor(doorAhead());
+$('act').onclick = () => { useDoor(doorAhead()); canvas.focus(); };
 function setMap(on) {
   mode.map = on; press('bMap', on); $('bMap').textContent = on ? 'Vissza' : 'Alaprajz';
   for (const n of hideInMap) n.visible = !on;
@@ -403,7 +417,7 @@ function frame(now) {
   } else if (mode.play) {
     let f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) - stick.y, s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + stick.x;
     if (keys.ArrowLeft) P.yaw += dt * 2; if (keys.ArrowRight) P.yaw -= dt * 2;
-    const n = Math.max(1, Math.hypot(f, s)), run = keys.ShiftLeft || keys.ShiftRight || stick.run, v = (run ? 3.4 : 2.1) * sc; f *= v / n; s *= v / n;
+    const n = Math.max(1, Math.hypot(f, s)), run = keys.ShiftLeft || keys.ShiftRight || stick.run, v = (run ? 3.4 : 2.1) * sc * hooks.fast; f *= v / n; s *= v / n;
     move(-Math.sin(P.yaw) * f + Math.cos(P.yaw) * s, Math.cos(P.yaw) * f + Math.sin(P.yaw) * s, dt); moving = P.ground ? Math.hypot(f, s) / v : 0;
     hooks.move?.(dt);
   }
@@ -418,7 +432,7 @@ function frame(now) {
   const pad = touch && mode.play && !mode.intro; if ($('jump').hidden === pad) $('jump').hidden = $('stick').hidden = !pad;
   if (mode.play && now - doorTick > 200) {
     doorTick = now; const r = roomAt(P.x, P.y); if (r && $('room').textContent !== r[1]) $('room').textContent = r[1];
-    const d = !mode.intro && !hooks.move && doorAhead(); $('act').hidden = !d; if (d) $('act').textContent = d.want ? 'Ajtó becsukása' : 'Ajtó kinyitása';
+    const d = !mode.intro && doorAhead(); $('act').hidden = !d; if (d) $('act').textContent = d.want ? 'Becsukás' : 'Kinyitás';
   }
   renderer.render(scene, cam);
 }
@@ -433,7 +447,7 @@ resize();
 export const ready = (KEY ? load() : Promise.reject(new Error('kulcs'))).then(() => {
   $('bar').hidden = true; $('go').textContent = 'Csak körbenézek'; $('go').disabled = false;
   requestAnimationFrame(frame);
-  window.__game = { hooks, stick, keys, P, MAP, support, roof, jump, move, floorZ, mode, setMap, collide, spots, doors, useDoor, scene, cam, renderer };
+  window.__game = { solids, hooks, stick, keys, P, MAP, support, roof, jump, move, floorZ, closets, closetAt, doorAhead, mode, setMap, collide, spots, doors, useDoor, scene, cam, renderer };
 }).catch(e => { if (e.message === 'kulcs') return askKey(!!KEY); $('go').textContent = 'Nem sikerült betölteni'; $('how').textContent = 'A modell betöltése megszakadt. Frissítsd az oldalt. (' + e.message + ')'; });
 
-export { P, MAP, body, mode, scene, cam, ray, keys, renderer, spots, solids, doors, ceilings, shiny, touch, collide, cells, support, roof, move, jump, headroom, floorZ, hint, setMap };
+export { turn, closets, closetAt, doorAt, doorAhead, useDoor, setDoor, P, MAP, body, mode, scene, cam, ray, keys, renderer, spots, solids, doors, ceilings, shiny, touch, collide, cells, support, roof, move, jump, headroom, floorZ, hint, setMap };

@@ -1,15 +1,15 @@
 // Everybody on their own phone. The phone that opens the room is the host: it keeps the clock, the roles and the
 // scores, and passes everyone's position around. Connections are direct (WebRTC); PeerJS only introduces the phones.
 import * as THREE from 'three';
-import { KEY, INVITE, P, mode, scene, hooks, doors, solids, support, setDark, hint } from './app.js';
-import { online, playable, G, KINDS, NAMES, me, extras, gates, roomOf, place, make, dress, block, start, card, menu, hide, seek, joinSeek, buildSeeker, pose, puff, giggle, chime, buzz } from './game.js';
+import { KEY, INVITE, P, mode, scene, hooks, doors, setDoor, solids, support, setDark, hint } from './app.js';
+import { online, playable, G, KINDS, NAMES, me, extras, gates, roomOf, place, make, dress, block, start, card, menu, hide, seek, joinSeek, buildSeeker, pose, puff, giggle, chime, buzz, modes, whistle, tune, pop, fly, hurt, hearts, flash, tough, left, struck } from './game.js';
 
 const $ = id => document.getElementById(id);
-const HIDE_S = 45, SEEK_S = 157, WRONG_S = 5, MAX = 8, LETTERS = 'ABCDEFGHJKLMNPRSTUVXYZ', COLORS = ['#e2483a', '#3f7fd0', '#3fa35a', '#e0a02c', '#9a5bc4', '#e0709c', '#2fa7a7', '#8a6a4a'];
+const HIDE_S = 45, SEEK_S = 157, CHASE_S = 187, LIVES = 5, HELPER = 3, WHISTLE_S = 30, MAX = 8, LETTERS = 'ABCDEFGHJKLMNPRSTUVXYZ', COLORS = ['#e2483a', '#3f7fd0', '#3fa35a', '#e0a02c', '#9a5bc4', '#e0709c', '#2fa7a7', '#8a6a4a'];
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* private window */ } } };
 const token = store.get('jel') || Math.random().toString(36).slice(2); store.set('jel', token);
 
-let peer, up, host = false, code = '', my = -1, role = '', list = [], night = false, gone = 0, beat = 0, tries = 0, timer = 0, wakeLock;
+let peer, up, host = false, code = '', my = -1, role = '', list = [], night = false, chase = false, gone = 0, beat = 0, tries = 0, timer = 0, wakeLock;
 let H = null;                              // host only: { players, phase, left, round, seq, over }
 const reps = new Map();                    // how the others look here: id -> { thing, fig, to, hold }
 const nameOf = id => list.find(p => p.id === id)?.name || 'Valaki';
@@ -24,7 +24,7 @@ function goOnline() { G.online = true; hooks.door = (i, want) => send({ t: 'door
 
 async function open(name) {                // become the host
   code = Array.from({ length: 4 }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join('');
-  drop(); goOnline(); host = true; my = 0; H = { players: [{ id: 0, name, token, score: 0, s: null }], phase: 'lobby', left: 0, round: 0, seq: 1 };
+  drop(); goOnline(); host = true; my = 0; H = { players: [{ id: 0, name, token, score: 0, s: null }], phase: 'lobby', left: 0, round: 0, seq: 1, chase: G.chase };
   card('Szoba nyitása…', '', [['Mégse', menu, true]]);
   const mine = peer = new Peer(await peerId(code)); let ready = false;
   peer.on('open', () => { if (peer !== mine || ready) return; ready = true; timer = setInterval(hostBeat, 80); beat = performance.now(); lobby(); });
@@ -41,7 +41,10 @@ async function open(name) {                // become the host
           p = { id: H.seq++, token: String(m.token).slice(0, 40), score: 0, s: null, c }; H.players.push(p);
         }
         p.name = String(m.name).trim().slice(0, 14) || 'Vendég'; p.seen = performance.now(); c.send({ t: 'you', id: p.id }); lobby();
-        if (H.phase !== 'lobby' && H.phase !== 'end') { p.role = 'seek'; c.send({ ...H.last, seekers: seekers() }); if (H.phase === 'seek') c.send({ t: 'seek' }); }   // came late: helps to seek
+        if (H.phase !== 'lobby' && H.phase !== 'end') {
+          p.lives = p.role === 'seek' ? p.lives : HELPER; p.role = 'seek'; c.send({ ...H.last, seekers: seekers() }); doors.forEach((d, i) => d.want !== d.home && c.send({ t: 'door', i, want: d.want }));
+          if (H.phase === 'seek') c.send({ t: 'seek', lives: p.lives });
+        }   // came late: helps to seek
       } else if (p && p.c === c) { p.seen = performance.now(); fromPlayer(p, m); }
     });
     c.on('close', () => p && p.c === c && quit(p));
@@ -73,33 +76,43 @@ function send(m) { if (host) fromPlayer(H.players[0], m); else if (up?.open) up.
 function all(m, others) { for (const p of H.players) if (p.c?.open) p.c.send(m); if (!others) show(m); }
 
 // ---------- host: rules ----------
-const seekers = () => H.players.filter(p => p.role === 'seek').map(p => p.id), hiders = () => H.players.filter(p => p.role === 'hide');
-const lobby = () => all({ t: 'lobby', night: H.night, players: H.players.map(({ id, name, score }) => ({ id, name, score })) });
+const seekers = () => H.players.filter(p => p.role === 'seek').map(p => p.id), hiders = () => H.players.filter(p => p.role === 'hide'), beaten = () => H.players.every(p => p.role !== 'seek' || p.lives <= 0);
+const lobby = () => all({ t: 'lobby', night: H.night, chase: H.chase, players: H.players.map(({ id, name, score }) => ({ id, name, score })) });
 function quit(p) {
   const i = H ? H.players.indexOf(p) : -1; if (i < 0) return; H.players.splice(i, 1); p.c?.close(); all({ t: 'left', id: p.id, name: p.name }); lobby();
-  if (H.phase === 'hide' || H.phase === 'seek') { if (!hiders().length || !seekers().length) finish(); }
+  if (H.phase === 'hide' || H.phase === 'seek') { if (!hiders().length || beaten()) finish(); }
 }
 function round() {
   const n = H.players.length; if (n < 2) return hint('Legalább két játékos kell.', 2000);
-  const count = n > 5 ? 2 : 1; H.players.forEach((p, i) => { p.role = (i - H.round * count % n + n) % n < count ? 'seek' : 'hide'; p.gain = 0; p.found = p.ready = false; p.s = null; p.next = 8 + Math.random() * 8; });
+  const count = n > 5 ? 2 : 1; H.players.forEach((p, i) => { p.role = (i - H.round * count % n + n) % n < count ? 'seek' : 'hide'; p.gain = 0; p.found = p.ready = false; p.s = null; p.lives = LIVES; p.life = 1; p.sung = 0; p.next = 8 + Math.random() * 8; });
+  if (H.chase) hiders().forEach((p, i, a) => { p.next = 12 + (i + 1) * WHISTLE_S / a.length; });
   H.round++; start(); for (let i = 0; i < 10; i++) place();
   const decoys = extras.map(t => [KINDS.indexOf(t.kind), t.x, t.y, t.z, t.obj.rotation.y]);
-  Object.assign(H, { phase: 'hide', left: HIDE_S, over: 0 }); H.last = { t: 'round', n: H.round, decoys, night: !!H.night }; all({ ...H.last, seekers: seekers() });
+  Object.assign(H, { phase: 'hide', left: HIDE_S, over: 0 }); H.last = { t: 'round', n: H.round, decoys, night: !!H.night, chase: !!H.chase }; all({ ...H.last, seekers: seekers() });
 }
 function fromPlayer(p, m) {
   if (m.t === 's') { if (Array.isArray(m.s) && m.s.length === 6 && m.s.every(Number.isFinite)) p.s = m.s; }
   else if (m.t === 'door') { if (doors[m.i]) all({ t: 'door', i: m.i, want: m.want ? 1 : 0 }); }
   else if (m.t === 'ready' && H.phase === 'hide') { p.ready = true; if (hiders().every(q => q.ready)) H.left = Math.min(H.left, 2); }
-  else if (m.t === 'miss' && H.phase === 'seek' && p.role === 'seek') { H.left -= WRONG_S; all({ t: 'miss', by: p.id }); }
-  else if (m.t === 'tag' && H.phase === 'seek' && p.role === 'seek') {
+  else if (H.phase !== 'seek') return;
+  else if (p.role === 'hide') {
+    if (m.t === 'music' && H.chase && performance.now() - p.sung > 7500) {
+      const near = H.players.some(q => q.role === 'seek' && q.s && p.s && Math.hypot(q.s[0] - p.s[0], q.s[1] - p.s[1]) < 5), plus = near ? 2 : 1;
+      p.sung = performance.now(); p.gain += plus; all({ t: 'tune', id: p.id, n: Math.floor(Math.random() * 4), plus });
+    }
+  } else if (p.lives <= 0) return;
+  else if (m.t === 'miss') { p.lives--; all({ t: 'miss', by: p.id, lives: p.lives }); if (beaten()) H.over = 1.8; }
+  else if (m.t === 'shot') { if (Array.isArray(m.b) && m.b.length < 9 && [m.a, ...m.b].every(v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite))) all({ t: 'shot', by: p.id, a: m.a, b: m.b, g: [0, 1, 2].includes(m.g) ? m.g : 0 }); }
+  else if (m.t === (H.chase ? 'hit' : 'tag')) {
     const q = H.players.find(x => x.id === m.id); if (!q || q.role !== 'hide') return;
-    q.role = 'seek'; q.found = true; p.gain++; q.was = q.s; all({ t: 'found', id: q.id, by: p.id }); if (!hiders().length) H.over = 1.8;
+    if (H.chase) { const k = KINDS[q.s?.[4]] || KINDS[0]; q.life -= Math.min(2.5, Math.max(0, +m.d || 0)) / tough(k); if (left(q.life, k) > 0) return all({ t: 'hurt', id: q.id, by: p.id, life: q.life }); }
+    q.role = 'seek'; q.lives = HELPER; q.found = true; p.gain++; q.was = q.s; all({ t: 'found', id: q.id, by: p.id }); if (!hiders().length) H.over = 1.8;
   }
 }
 function finish() {
-  for (const p of hiders()) p.gain += H.phase === 'seek' ? 2 : 0; for (const p of H.players) p.score += p.gain || 0;
+  for (const p of hiders()) p.gain += H.phase === 'seek' ? (H.chase ? 3 : 2) : 0; for (const p of H.players) p.score += p.gain || 0;
   const spot = s => s && s[4] >= 0 ? `${KINDS[s[4]]?.name}, ${NAMES[roomOf(s[0], s[1])]}` : '';
-  const rows = H.players.map(p => ({ id: p.id, name: p.name, score: p.score, gain: p.gain || 0, fate: p.found ? 'megtalálták' : p.role === 'hide' ? 'rejtve maradt' : 'keresett', spot: spot(p.found ? p.was : p.role === 'hide' ? p.s : null) }));
+  const rows = H.players.map(p => ({ id: p.id, name: p.name, score: p.score, gain: p.gain || 0, fate: p.found ? 'megtalálták' : p.role === 'hide' ? 'megúszta' : p.lives > 0 ? 'keresett' : 'elfogytak az életei', spot: spot(p.found ? p.was : p.role === 'hide' ? p.s : null) }));
   const won = hiders().length; H.phase = 'end'; all({ t: 'end', won, rows }); lobby();
 }
 function hostBeat() {
@@ -109,48 +122,56 @@ function hostBeat() {
   H.left -= dt;
   all({ t: 'st', left: H.left, s: H.players.filter(p => p.s).map(p => [p.id, ...p.s]) });
   if (H.over > 0 && (H.over -= dt) <= 0) return finish();
-  if (H.phase === 'hide' && H.left <= 0) { H.phase = 'seek'; H.left = SEEK_S; all({ t: 'seek' }); }
+  if (H.phase === 'hide' && H.left <= 0) { H.phase = 'seek'; H.left = H.chase ? CHASE_S : SEEK_S; all({ t: 'seek' }); }
   else if (H.phase === 'seek') {
     if (H.left <= 0 && !H.over) return finish();
-    for (const p of hiders()) if ((p.next -= dt) < 0) { p.next = 11 + Math.random() * 7; all({ t: 'gig', id: p.id }); }
+    for (const p of hiders()) if ((p.next -= dt) < 0) { p.next = H.chase ? WHISTLE_S : 11 + Math.random() * 7; all({ t: H.chase ? 'whis' : 'gig', id: p.id }); }
   }
 }
 
 // ---------- everybody: what the host says ----------
 const inRound = () => G.phase === 'ohide' || G.phase === 'oseek' || G.phase === 'owait';
 function show(m) {
-  if (m.t === 'lobby') { list = m.players; night = m.night; if (!inRound() && G.phase !== 'oend') lobbyCard(); }
+  if (m.t === 'lobby') { list = m.players; night = m.night; chase = m.chase; if (!inRound() && G.phase !== 'oend') lobbyCard(); }
   else if (m.t === 'round') onRound(m);
-  else if (m.t === 'seek') onSeek();
+  else if (m.t === 'seek') onSeek(m);
   else if (m.t === 'st') { G.left = m.left; if (inRound()) for (const [id, ...s] of m.s) if (id !== my) seen(id, s); }
-  else if (m.t === 'door') { if (doors[m.i]) doors[m.i].want = m.want; }
-  else if (m.t === 'gig') { if (id_(m)) { if (me) { me.wob = 1; hint('Kuncogtál! Ezt a kereső is hallja.', 2000); } } else { const t = reps.get(m.id)?.thing; if (t && role === 'seek' && G.phase === 'oseek' && !mode.intro) giggle(t); } }
+  else if (m.t === 'door') { if (doors[m.i]) setDoor(doors[m.i], m.want); }
+  else if (m.t === 'gig') { if (id_(m)) { if (me) { me.wob = 1; } } else { const t = reps.get(m.id)?.thing; if (t && role === 'seek' && G.phase === 'oseek' && !mode.intro) giggle(t); } }
+  else if (m.t === 'whis') { if (id_(m)) { if (me) whistle(me); } else { const t = heardThing(m); if (t) whistle(t); } }
+  else if (m.t === 'tune') { if (id_(m)) { if (me) { tune(me, m.n); G.bonus += m.plus; hint(`+${m.plus} pont`, 1000); } } else { const t = heardThing(m); if (t) tune(t, m.n); } }
+  else if (m.t === 'shot') { if (m.by !== my && inRound()) { for (const b of m.b) fly(new THREE.Vector3(...m.a), new THREE.Vector3(...b)); pop(m.a[0], -m.a[2], m.g); } }
+  else if (m.t === 'hurt') { if (id_(m)) { if (me) hurt(m.life); } else { const t = reps.get(m.id)?.thing; if (t && m.by === my) struck(t, m.life); else if (t) t.wob = 1; } }
   else if (m.t === 'found') onFound(m);
-  else if (m.t === 'miss') { if (m.by !== my && inRound()) hint(`${nameOf(m.by)} tévedett. −${WRONG_S} mp`, 1800); $('clock').animate?.([{ color: '#ff5a3c' }, { color: '#fff6e6' }], 700); }
+  else if (m.t === 'miss') {
+    if (!inRound()) return;
+    if (m.by !== my) return m.lives > 0 ? undefined : hint(`${nameOf(m.by)} kiesett.`, 2000);
+    G.lives = m.lives; hearts(); flash(); if (m.lives <= 0) { G.out = true; hint('Elfogytak az életeid, kiestél.', 3000); }
+  }
   else if (m.t === 'left') { forget(m.id); if (inRound()) hint(`${m.name} kilépett.`, 2500); }
   else if (m.t === 'end') onEnd(m);
   else if (m.t === 'bye') { fail('A házigazda bezárta a szobát.'); $('title').textContent = 'Vége a játéknak'; }
 }
-const id_ = m => m.id === my;
+const id_ = m => m.id === my, heardThing = m => G.phase === 'oseek' && !mode.intro && reps.get(m.id)?.thing;
 function onRound(m) {
-  start(); clearReps(); G.solo = false; G.night = m.night; role = m.seekers.includes(my) ? 'seek' : 'hide'; G.left = HIDE_S;
+  start(); clearReps(); G.solo = false; G.night = m.night; G.chase = m.chase; role = m.seekers.includes(my) ? 'seek' : 'hide'; G.left = HIDE_S;
   for (const [k, x, y, z, turn] of m.decoys) block(make(KINDS[k], x, y, turn, null, z));
   navigator.wakeLock?.request('screen').then(l => (wakeLock = l)).catch(() => {});
   if (role === 'seek') { card('Te keresel!', 'Hunyj, a többiek most bújnak el.', [], true); G.phase = 'owait'; return; }
   hide(nameOf(my), HIDE_S, true); const a = my * 0.8; P.x = 2.2 + Math.cos(a) * 0.7; P.y = 1.8 + Math.sin(a) * 0.7;
   G.phase = 'ohide'; $('bDone').hidden = false; $('goal').textContent = 'Bújj el!';
 }
-function onSeek() {
-  G.phase = 'oseek'; G.left = SEEK_S;
-  if (role === 'seek') { seek(SEEK_S); G.phase = 'oseek'; }
-  else { setDark(G.night); $('bDone').hidden = true; hint('Jön a kereső! Ha mozogsz, kinyílik a szemed.', 5000); }
+function onSeek(m) {
+  G.phase = 'oseek'; G.left = G.chase ? CHASE_S : SEEK_S;
+  if (role === 'seek') { seek(G.left); G.phase = 'oseek'; G.lives = m.lives ?? LIVES; G.out = G.lives <= 0; hearts(); }
+  else { setDark(G.night); $('bDone').hidden = true; $('bSong').hidden = !G.chase; hint('Jön a kereső!', 1500); }
 }
 function onFound(m) {
   const n = G.phase;
-  if (m.id === my) { role = 'seek'; if (!me) return; buzz(); me.wob = 1; hint(`${nameOf(m.by)} megtalált! Mostantól te is keresel.`, 3500); const was = me; setTimeout(() => { if (me === was && G.phase === 'oseek') { joinSeek(); hideNames(); } }, 1300); return; }
+  if (m.id === my) { role = 'seek'; if (!me) return; buzz(); me.wob = 1; hint(`${nameOf(m.by)} ${G.chase ? 'eltalált' : 'megtalált'}! Te is keresel.`, 2500); const was = me; setTimeout(() => { if (me === was && G.phase === 'oseek') { joinSeek(); hideNames(); } }, 1300); return; }
   const r = reps.get(m.id), t = r?.thing; if (n !== 'oseek') return;
   if (t) { t.found = true; t.eyes.visible = true; t.pop = 1.2; loose(t); r.hold = performance.now() + 1500; }
-  if (m.by === my) chime(); hint(`${m.by === my ? 'Megvan!' : nameOf(m.by) + ' megtalálta:'} ${nameOf(m.id)}${t ? ` (${t.kind.name})` : ''}`, 3000);
+  if (m.by === my) chime(); hint(`${m.by === my ? 'Megvan!' : nameOf(m.by) + ' megtalálta:'} ${nameOf(m.id)}`, 2000);
 }
 function onEnd(m) {
   clearReps(); start(); list = m.rows; const best = [...m.rows].sort((a, b) => b.score - a.score);
@@ -188,7 +209,7 @@ function tick(dt) {
   if (!inRound()) return;
   G.left -= dt;
   if (G.phase === 'owait') $('how').textContent = `Hunyj, a többiek most bújnak el.\n${Math.max(0, Math.ceil(G.left))} másodperc`;
-  if (role === 'seek' && G.phase === 'oseek' || G.phase === 'oseek') $('goal').textContent = role === 'hide' ? 'Maradj rejtve!' : `Még ${[...reps.values()].filter(r => r.thing && !r.thing.found).length} bújik`;
+  if (role === 'seek' && G.phase === 'oseek' || G.phase === 'oseek') $('goal').textContent = role === 'hide' ? (G.chase ? `Fuss! Zenepont: ${G.bonus}` : 'Maradj rejtve!') : `Még ${[...reps.values()].filter(r => r.thing && !r.thing.found).length} bújik`;
   for (const r of reps.values()) {
     const s = r.to, o = r.thing || r.fig; if (!s || !o) continue;
     const far = Math.hypot(s[0] - o.x, s[1] - o.y), k = far > 1.5 ? 1 : Math.min(1, dt * 13);
@@ -204,11 +225,10 @@ function tick(dt) {
   const q = v => Math.round(v * 1000) / 1000;
   send({ t: 's', s: [q(P.x), q(P.y), q(P.z), q(me ? me.obj.rotation.y : P.yaw), me ? KINDS.indexOf(me.kind) : -1, me && G.stir > 0 ? 1 : 0] });
 }
-function tag(t) {
-  if (t.pid !== undefined) return send({ t: 'tag', id: t.pid });
-  t.wob = 1; buzz(); hint(`Ez tényleg csak egy ${t.kind.name}. −${WRONG_S} mp`, 2200); send({ t: 'miss' });
-}
-function done() { if (G.phase !== 'ohide') return; $('bDone').hidden = true; send({ t: 'ready' }); hint('Kész vagy. Indulunk, amint mindenki elbújt.', 3000); }
+const tag = t => send({ t: 'tag', id: t.pid }), hit = (t, d) => send({ t: 'hit', id: t.pid, d }), music = () => send({ t: 'music' });
+const shot = (a, ends, g) => { const q = v => v.toArray().map(n => Math.round(n * 100) / 100); send({ t: 'shot', a: q(a), b: ends.map(q), g }); };
+function miss(t) { hint('Hiba! −1 élet', 1200); send({ t: 'miss' }); }
+function done() { if (G.phase !== 'ohide') return; $('bDone').hidden = true; send({ t: 'ready' }); hint('Várunk a többiekre…', 2000); }
 
 // ---------- screens ----------
 function field(text, value, cls, max) { const l = document.createElement('label'), i = document.createElement('input'); i.value = value; i.maxLength = max; i.autocomplete = 'off'; if (cls) i.className = cls; l.append(text, i); return [l, i]; }
@@ -227,11 +247,11 @@ async function invite() {
 function lobbyCard() {
   const big = document.createElement('div'); big.className = 'big'; big.textContent = code;
   const chips = list.map(p => { const d = document.createElement('div'); d.className = 'who'; d.textContent = p.name + (p.id === my ? ' (te)' : ''); if (p.score) { const s = document.createElement('i'); s.textContent = `${p.score} pont`; d.append(s); } return d; });
-  const n = list.length;
-  card('Szoba', host ? (n < 2 ? 'Hívd meg a többieket! Legalább két játékos kell.' : `${n} játékos van itt. Ha mindenki megjött, indíthatod.`) : `Bent vagy! A játékot ${nameOf(0)} indítja.`,
-    [...(host && n > 1 ? [['Kezdjük!', round]] : []), ['Meghívó küldése', invite, n > 1], ...(host ? [[night ? 'Sötétben keresünk: igen' : 'Sötétben keresünk: nem', () => { H.night = !H.night; lobby(); }, true, !!night]] : []), ['Kilépés', menu, true]], true, [big, ...chips]);
+  const n = list.length, game = chase ? 'Fogócska' : 'Bújócska';
+  card('Szoba', host ? (n < 2 ? 'Hívd meg a többieket! Legalább két játékos kell.' : `${n} játékos van itt. Ha mindenki megjött, indíthatod.`) : `Bent vagy! Játék: ${game}. ${nameOf(0)} indítja.`,
+    [...(host && n > 1 ? [['Kezdjük!', round]] : []), ['Meghívó küldése', invite, n > 1], ...(host ? [[night ? 'Sötétben keresünk: igen' : 'Sötétben keresünk: nem', () => { H.night = !H.night; lobby(); }, true, !!night]] : []), ['Kilépés', menu, true]], true, [big, ...(host ? [modes(chase, on => { H.chase = on; lobby(); })] : []), ...chips]);
 }
 
-Object.assign(online, { open: ask, tick, tag, done, leave });
+Object.assign(online, { open: ask, tick, tag, hit, miss, shot, music, done, leave });
 addEventListener('pagehide', () => G.online && leave());
 playable.then(ok => { if (!ok) return; menu(); if (INVITE) ask(); });

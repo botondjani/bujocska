@@ -66,12 +66,26 @@ button[aria-pressed=true]{background:var(--lamp);color:#2a1a05}
 #stick.run{border-color:var(--lamp)}
 #stick.run i{background:var(--lamp)}
 #jump{position:absolute;right:22px;bottom:calc(44px + env(safe-area-inset-bottom));width:88px;height:88px;padding:0;border-radius:50%;display:grid;place-items:center;touch-action:none}
+#fire{position:absolute;right:22px;bottom:calc(148px + env(safe-area-inset-bottom));width:88px;height:88px;padding:0;border-radius:50%;display:grid;place-items:center;touch-action:none;background:var(--lamp);color:#2a1a05}
+#guns{position:absolute;right:12px;bottom:12px}
+#guns button{min-height:44px;padding:0 14px;font-size:15px}
+.touch #guns{flex-direction:column;bottom:calc(248px + env(safe-area-inset-bottom))}
+#fire:active{background:#ff8a3c}
+#flash{position:absolute;inset:0;background:#ff3b20;opacity:0;pointer-events:none}
+#hud>#flash{pointer-events:none}
+#lives{color:#ff7a5c;font-size:20px;line-height:1.2;letter-spacing:2px}
+#dot.aim{width:30px;height:30px;margin:-15px;background:none;border:2px solid rgba(255,246,230,.9);box-shadow:0 0 0 1px rgba(11,20,32,.6),inset 0 0 0 1px rgba(11,20,32,.6)}
+#dot.aim::after{content:'';position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;background:var(--ink)}
+#side button:disabled{opacity:.45;cursor:default}
+.seg{display:flex;background:#203349;border-radius:14px;padding:4px;gap:4px}
+.seg button{background:none;min-height:46px;padding:0 20px;font-size:17px}
+.seg button[aria-pressed=true]{background:var(--teal);color:#0b1420}
 #jump:active{background:var(--lamp);color:#2a1a05}
 #bSpin{touch-action:none}
 .touch #side{bottom:calc(148px + env(safe-area-inset-bottom))}
 .touch #act{bottom:calc(66px + env(safe-area-inset-bottom));max-width:calc(100% - 290px);line-height:1.15;padding:6px 12px}
 .touch #hint{bottom:calc(190px + env(safe-area-inset-bottom))}
-.touch #game:not([hidden])~#hint{top:142px;bottom:auto;max-width:min(360px,calc(100% - 32px))}
+.touch #game:not([hidden])~#hint{top:166px;bottom:auto;max-width:min(360px,calc(100% - 32px))}
 #pick{position:absolute;left:0;right:0;bottom:0;max-height:min(74%,620px);overflow-y:auto;overscroll-behavior:contain;background:#101d2c;border-radius:18px 18px 0 0;padding:0 14px calc(16px + env(safe-area-inset-bottom));max-width:760px;margin:0 auto;touch-action:pan-y}
 #pickHead{position:sticky;top:0;background:#101d2c;display:flex;justify-content:space-between;align-items:center;padding:12px 2px 8px;font-size:20px;z-index:1}
 #pick p{margin:6px 2px 8px;color:var(--teal);font-weight:600;font-size:15px}
@@ -80,7 +94,8 @@ button[aria-pressed=true]{background:var(--lamp);color:#2a1a05}
 .grid button:hover{background:#2c4562}
 .grid button[aria-pressed=true]{background:var(--lamp)}
 .grid canvas{position:static;width:100%;height:auto;aspect-ratio:1;touch-action:pan-y;pointer-events:none}
-@media(max-height:480px){.touch #side{right:122px;bottom:24px}.touch #game:not([hidden])~#hint{top:98px}#pick{max-height:92%}}
+@media(min-height:481px){.touch #act{bottom:calc(172px + env(safe-area-inset-bottom))}}
+@media(max-height:480px){#fire{right:122px;bottom:24px}.touch #guns{flex-direction:row;right:12px;bottom:128px}.touch #side{right:122px;bottom:24px}.touch #game:not([hidden])~#hint{top:98px}#pick{max-height:92%}}
 .lab{position:absolute;transform:translate(-50%,-50%);min-height:44px;padding:0 12px;font-size:15px}
 [hidden]{display:none!important}
 </style>
@@ -89,6 +104,7 @@ button[aria-pressed=true]{background:var(--lamp);color:#2a1a05}
 <body>
 <canvas id="c" tabindex="0" aria-label="A felső szint bejárható 3D modellje"></canvas>
 <div id="hud" hidden>
+  <div id="flash"></div>
   <div id="room" aria-live="polite"></div>
   <div id="tools">
     <button id="bMap" aria-pressed="false">Alaprajz</button>
@@ -97,8 +113,8 @@ button[aria-pressed=true]{background:var(--lamp);color:#2a1a05}
     <button id="bMenu">Menü</button>
   </div>
   <div id="game" hidden>
-    <div id="top"><b id="clock"></b><span id="goal"></span><div id="sus" hidden><i></i></div></div>
-    <div id="side"><button id="bShape"></button><button id="bPick">Átváltozás</button><button id="bSpin">Forgatás</button><button id="bDone">Elbújtam</button></div>
+    <div id="top"><b id="clock"></b><span id="goal"></span><span id="lives" hidden></span><div id="sus" hidden><i></i></div></div>
+    <div id="side"><button id="bShape"></button><button id="bPick">Átváltozás</button><button id="bSpin">Forgatás</button><button id="bSong" hidden>♪ Zene</button><button id="bDone">Elbújtam</button></div>
     <button id="bQuit">Kilépés</button>
   </div>
   <div id="dot"></div>
@@ -106,12 +122,14 @@ button[aria-pressed=true]{background:var(--lamp);color:#2a1a05}
   <div id="hint"></div>
   <div id="stick" hidden><i></i></div>
   <button id="jump" hidden aria-label="Ugrás"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l7-7 7 7M12 6v13"/></svg></button>
+  <div id="guns" class="seg" role="group" aria-label="Lövésmód" hidden></div>
+  <button id="fire" hidden aria-label="Lövés"><svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></button>
   <div id="pick" hidden><div id="pickHead"><b>Mivé változol?</b><button id="bClose">Bezárás</button></div><p id="fitName">Ebbe a szobába illik</p><div id="fit" class="grid"></div><p>Máshová való</p><div id="rest" class="grid"></div></div>
   <div id="labels"></div>
 </div>
 <div id="start">
   <h1 id="title">Bújócska a felső szinten</h1>
-  <p id="how">Aki bújik, tárggyá változik, és bútorokra is felugorhat. Aki keres, annak ki kell szúrnia, melyik szék, kuka vagy hátizsák nem oda való.</p>
+  <p id="how">Bújócska és fogócska egy bejárható 3D házban.</p>
   <div id="bar" role="progressbar" aria-label="Betöltés"><i></i></div>
   <div id="form"></div>
   <div id="menu"></div>
