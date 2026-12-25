@@ -135,8 +135,7 @@ button[aria-pressed=true]{background:var(--lamp);color:#2a1a05}
   <div id="menu"></div>
   <button id="go" class="quiet" disabled>Betöltés…</button>
 </div>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
-<script src="peerjs.min.js"></script>
-<script type="module" src="net.js"></script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/","./net.js":"./net.js?v=2","./game.js":"./game.js?v=2","./app.js":"./app.js?v=2","./gun.js":"./gun.js?v=2"}}</script>
+<script type="module">import './net.js';</script>
 </body>
 </html>

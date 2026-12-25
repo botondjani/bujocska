@@ -60,7 +60,7 @@ async function loadHeights() {
 // The house files are encrypted (AES-GCM); the key travels only in the link, after the #.
 const link = new URLSearchParams(location.hash.slice(1));
 const saved = (() => { try { return localStorage.getItem('kulcs'); } catch { return null; } })();
-export const KEY = link.get('k') || saved || '', INVITE = (link.get('r') || '').toUpperCase();
+export const KEY = link.get('k') || saved || '';
 addEventListener('hashchange', () => location.reload());
 let secret;
 async function bytes(url, total, onProgress) {
