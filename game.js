@@ -126,10 +126,10 @@ function clearExtras() {
 // ---------- where one can stand ----------
 const free = new Set(), key = (i, j) => i * 1000 + j, cell = (x, y) => [Math.round(x * 10), Math.round(y * 10)];
 const at = k => { const j = ((k + 500) % 1000 + 1000) % 1000 - 500; return [(k - j) / 10000, j / 10]; };
-const roomOf = (x, y) => y < -0.05 ? (x < -1.36 ? 'RoomD' : x < 1.36 ? 'Bath' : x < 2.66 ? 'Stairs' : 'RoomB') : x > 4.55 ? 'RoomA' : x > 0 ? 'Hall' : y < 1.24 ? (x < -1.33 ? 'RoomD' : 'Folyosó') : 'RoomC';
+const roomOf = (x, y) => y < -0.05 ? (x < -1.07 ? 'RoomD' : x < 1.41 ? 'Bath' : x < 2.87 ? 'Stairs' : 'RoomB') : x > 4.55 ? 'RoomA' : x > 0 ? 'Hall' : y < 1.24 ? (x < -1.04 ? 'RoomD' : 'Folyosó') : 'RoomC';
 const NAMES = { Stairs: 'lépcső', Hall: 'nagy közös tér', Folyosó: 'folyosó', RoomA: 'kétágyas szoba', RoomB: 'dobos szoba', RoomC: 'türkiz szoba', RoomD: 'zöld szoba', Bath: 'fürdő' };
 const ROUND = Object.keys(spots).filter(s => s !== 'Stairs');
-const gates = [[4.55, 0.55], [3.97, -0.05], [-0.62, 1.25], [-1.35, 0.62], [-0.22, -0.05], [2, 0]];
+const gates = [[4.55, 0.55], [3.88, -0.05], [-0.53, 1.25], [-1.06, 0.7], [0.05, -0.05], [2.15, 0]];
 function fits(x, y, r, z = 0, h = 1.6) { const { x: a, y: b } = P; P.x = x; P.y = y; collide(r, z, h); const ok = Math.hypot(P.x - x, P.y - y) < 0.004; P.x = a; P.y = b; return ok; }
 function survey() {                        // flood the floor from the hall, doors open
   const q = [[24, 10]]; free.add(key(24, 10));
@@ -290,7 +290,7 @@ function finale() {
 }
 
 // ---------- the seeker figure ----------
-const S = { x: 2, y: -3, z: -1.62, yaw: 0, path: [], wait: 0, step: 0 };
+const S = { x: 2.15, y: -3, z: -1.62, yaw: 0, path: [], wait: 0, step: 0 };
 function buildSeeker(S, color = '#e2483a') {   // S gets the figure's parts
   const g = new THREE.Group(), box = (x, y, z, px, py, pz, m, r = 0.05) => { const o = new THREE.Mesh(new RoundedBoxGeometry(x, y, z, 3, r), m); o.position.set(px, py, pz); return o; };
   const skin = paint('#f2bf94'), shirt = paint(color), stripe = paint('#fff1dc'), jeans = paint('#33609a'), hair = paint('#6b3a1e'), shoe = paint('#f4f0e6');
@@ -403,7 +403,7 @@ function card(title, text, buttons, solid = false, form = []) {
 }
 function menu() {                          // back to the lobby
   start(); $('game').hidden = true; hooks.on = false;
-  Object.assign(P, { x: 2, y: -3, z: -1.62, yaw: 0, pitch: 0.1 }); online.open();
+  Object.assign(P, { x: 2.15, y: -3, z: -1.62, yaw: 0, pitch: 0.1 }); online.open();
 }
 function start() {                         // common reset before the hiders are placed
   G.tag = false;
@@ -516,7 +516,7 @@ function endSeek(why = 'Lejárt az idő') {
 }
 
 function hide(name, secs, solo) {          // third person, you are the object
-  setDark(false); Object.assign(P, { x: 2, y: 1.4, z: 0, yaw: 0, pitch: -0.3, eye: 1.6, vx: 0, vy: 0, vz: 0, ground: true, seen: 0 });
+  setDark(false); Object.assign(P, { x: 2.2, y: 0.8, z: 0, yaw: 0, pitch: -0.3, eye: 1.6, vx: 0, vy: 0, vz: 0, ground: true, seen: 0 });
   $('bBait').hidden = !!G.tag; hooks.fast = calm(); me = make(pick(KINDS.filter(k => k.r < 0.3)), P.x, P.y, 0, name); wear(); hud('hide', secs); goal(); shapeButton(); $('c').focus();
   Object.assign(hooks, { move: steer, view: behind, tap: become, jumped: () => { me.wob = 0.5; tone(260, 620, 0, 0.16, 0.12); }, landed: () => { me.land = 1; tone(120, 70, 0, 0.1, 0.16); },
     key: c => { if (c === 'KeyE') { if (near1) turnInto(near1); } else if (c === 'KeyQ') choose($('pick').hidden); else if (c === 'KeyR') spin(Math.PI / 6); else if (c === 'KeyF') useDoor(doorAhead()); else if (c === 'KeyM') music(); else if (c === 'KeyC') bait(); else if (c === 'Enter') { if (G.phase === 'hide') $('bDone').click(); } else return false; return true; } });
@@ -645,7 +645,7 @@ $('bQuit').onclick = $('bMenu').onclick = () => (G.online ? online.leave() : men
 function hidingOver() {
   settle();
   S.lives = 6; hud('survive', FLEE_S); goal(); $('side').hidden = $('bSong').hidden = false; $('bDone').hidden = true; G.sus = 0; G.stir = 0; G.whistle = WHISTLE_S;
-  Object.assign(S, { x: 2, y: -3, z: -1.62, yaw: 0, path: [[2, 0.5]], wait: 0, goal: null, last: null, chase: false, lost: 0, checks: 2, left: [], see: false, cool: 0.8 }); mark(''); S.obj.visible = true;
+  Object.assign(S, { x: 2.15, y: -3, z: -1.62, yaw: 0, path: [[2.15, 0.5]], wait: 0, goal: null, last: null, chase: false, lost: 0, checks: 2, left: [], see: false, cool: 0.8 }); mark(''); S.obj.visible = true;
   hint('Jön a kereső!', 1500);
 }
 function soloHide() {

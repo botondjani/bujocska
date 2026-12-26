@@ -6,7 +6,7 @@ import './pad.js';
 import { online, resume, reach, playable, G, KINDS, NAMES, me, extras, gates, roomOf, place, make, dress, block, start, card, soloSeek, soloHide, hide, seek, joinSeek, buildSeeker, pose, puff, chime, buzz, whistle, tune, pop, fly, hurt, hearts, flash, tough, left, struck, drop, unbait, star, unstar, stars, starSpot, prize, STARS, STAR_S, put, nudge, acts } from './game.js';
 
 const $ = id => document.getElementById(id);
-const RELAY = 'wss://bujocska-szoba.botondjani.workers.dev/', V = 6, HIDE_S = 45, CHASE_S = 187, TAG_HIDE_S = 25, TAG_S = 120, LIVES = 5, HELPER = 3, WHISTLE_S = 30, AWAY = 20000, FORGET = 120000, COLORS = ['#e2483a', '#3f7fd0', '#3fa35a', '#e0a02c', '#9a5bc4', '#e0709c', '#2fa7a7', '#8a6a4a'];
+const RELAY = 'wss://bujocska-szoba.botondjani.workers.dev/', V = 7, HIDE_S = 45, CHASE_S = 187, TAG_HIDE_S = 25, TAG_S = 120, LIVES = 5, HELPER = 3, WHISTLE_S = 30, AWAY = 20000, FORGET = 120000, COLORS = ['#e2483a', '#3f7fd0', '#3fa35a', '#e0a02c', '#9a5bc4', '#e0709c', '#2fa7a7', '#8a6a4a'];
 const keep = (where, k, v) => { try { if (v === undefined) return where().getItem(k); where().setItem(k, v); } catch { /* private window */ } }, here = () => sessionStorage, always = () => localStorage;
 const token = keep(here, 'jel') || Math.random().toString(36).slice(2) + Date.now().toString(36); keep(here, 'jel', token);
 
@@ -218,7 +218,7 @@ function onRound(m) {
   m.decoys.forEach(([k, x, y, z, turn], i) => { const t = make(KINDS[k], x, y, turn, null, z); t.key = 'd' + i; block(t); });
   stayOn();
   if (role === 'seek') { card(G.tag ? 'Te vagy a fogó!' : 'Te vadászol!', 'Hunyj, a többiek most bújnak el.', [], true); G.phase = 'owait'; return; }
-  hide(nameOf(my), secs, true); const a = my * 0.8; P.x = 2.2 + Math.cos(a) * 0.7; P.y = 1.8 + Math.sin(a) * 0.7;
+  hide(nameOf(my), secs, true); const a = my * 0.8; P.x = 3 + Math.cos(a) * 0.55; P.y = 1.7 + Math.sin(a) * 0.55;
   G.phase = 'ohide'; $('bDone').hidden = !!m.back?.ready; $('goal').textContent = `Bújj el! ${G.tag ? 'Fogó' : 'Vadász'}: ${hunters}`; if (m.back) resume(m.back);
 }
 function onSeek(m) {

@@ -5,16 +5,16 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 // Plan coordinates: x = east, y = north (metres), z = up. Three.js: (x, z, -y).
 const $ = id => document.getElementById(id);
 const LM_SCALE = 4;                       // light maps store value / 4
-const GLB_BYTES = 9745336;
+const GLB_BYTES = 9803592;
 const ROOMS = [                           // [id, name, x0, x1, y0, y1, probe height]
-  ['Stairs', 'Lépcső', 1.36, 2.66, -3.6, 0, 0.6],
+  ['Stairs', 'Lépcső', 1.41, 2.87, -3.6, 0, 0.6],
   ['Hall', 'Nagy közös tér', 0, 4.5, 0, 5.1, 1.5],
-  ['Hall', 'Folyosó', -1.36, 0, 0, 1.26, 1.5],
+  ['Hall', 'Folyosó', -1.07, 0, 0, 1.26, 1.5],
   ['RoomA', 'Kétágyas szoba', 4.5, 8.9, -0.1, 5.1, 1.4],
-  ['RoomB', 'Dobos szoba', 2.66, 5.6, -3.6, 0, 1.4],
+  ['RoomB', 'Dobos szoba', 2.87, 6.3, -3.8, 0, 1.4],
   ['RoomC', 'Türkiz szoba', -3.75, 0, 1.26, 5.1, 1.4],
-  ['RoomD', 'Zöld szoba', -3.75, -1.36, -3.5, 1.26, 1.4],
-  ['Bath', 'Fürdő', -1.36, 1.36, -3.5, 0, 1.4],
+  ['RoomD', 'Zöld szoba', -3.75, -1.07, -3.8, 1.26, 1.4],
+  ['Bath', 'Fürdő', -1.07, 1.41, -3.8, 0, 1.4],
 ];
 const roomAt = (x, y) => ROOMS.find(r => x >= r[2] && x <= r[3] && y >= r[4] && y <= r[5]);
 // The game (game.js) fills these in while a round is on.
@@ -47,7 +47,7 @@ const lit = [], glow = [], shiny = [];
 const cubes = {};
 
 // Furniture height map (height.png, 4 cm cells): top = where one can stand, low = free height underneath.
-const MAP = { x0: -3.8, y0: -3.6, c: 0.04, w: 0, h: 0, top: null, low: null };
+const MAP = { x0: -3.8, y0: -3.8, c: 0.04, w: 0, h: 0, top: null, low: null };
 async function loadHeights() {
   const img = await createImageBitmap(new Blob([await bytes('height.png')], { type: 'image/png' }), { colorSpaceConversion: 'none' });
   const c = document.createElement('canvas'); c.width = MAP.w = img.width; c.height = MAP.h = img.height;
@@ -64,7 +64,7 @@ export const KEY = link.get('k') || saved || '';
 addEventListener('hashchange', () => location.reload());
 let secret;
 async function bytes(url, total, onProgress) {
-  const res = await fetch(url + '.enc' + (url === 'height.png' ? '?v=5' : ''));
+  const res = await fetch(url + '.enc?v=7');
   if (!res.ok) throw new Error(url + ' ' + res.status);
   const reader = res.body.getReader(), parts = [];
   let n = 0;
@@ -159,8 +159,8 @@ async function load() {
   if (mirror) mirror.visible = false;
   reflections(); renderer.domElement.addEventListener('webglcontextrestored', reflections);   // a phone may take the graphics away in the background
   if (mirror) {                            // the bathroom mirror is a real one
-    const r = new Reflector(new THREE.PlaneGeometry(1.19, 0.94), { textureWidth: 512, textureHeight: 512, color: 0xb9bdbd });
-    r.position.set(-1.2855, 1.595, 1.38); r.rotation.y = Math.PI / 2; r.name = 'Tükör'; scene.add(r); hideInMap.push(r);
+    const r = new Reflector(new THREE.PlaneGeometry(1.03, 0.94), { textureWidth: 512, textureHeight: 512, color: 0xb9bdbd });
+    r.position.set(-0.9955, 1.595, 1.18); r.rotation.y = Math.PI / 2; r.name = 'Tükör'; scene.add(r); hideInMap.push(r);
   }
 }
 
@@ -175,12 +175,12 @@ function reflections() {                   // one snapshot per room
 }
 
 // ---------- player ----------
-const P = { x: 2.0, y: -3.0, z: -1.62, yaw: 0, pitch: 0.1, eye: 1.6, bob: 0, vx: 0, vy: 0, vz: 0, ground: true, air: 0, jump: 0, seen: -1.62, ax: 0, ay: 0, held: 0 };
+const P = { x: 2.15, y: -3.0, z: -1.62, yaw: 0, pitch: 0.1, eye: 1.6, bob: 0, vx: 0, vy: 0, vz: 0, ground: true, air: 0, jump: 0, seen: -1.62, ax: 0, ay: 0, held: 0 };
 const body = { r: 0.2, h: 1.6 };             // the game swaps this for the shape of the object
 const mode = { play: false, intro: false, map: false, dark: false, tiny: false };
 const ray = new THREE.Raycaster(), v3 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 const floorZ = (x, y) => {
-  if (y >= 0 || x < 1.42 || x > 2.6) return 0;
+  if (y >= 0 || x < 1.49 || x > 2.81) return 0;
   if (mode.tiny) return -0.18 * Math.min(9, Math.ceil(-y / 0.28));
   return Math.max(-1.62, y / 0.28 * 0.18);
 };
@@ -379,7 +379,7 @@ function setMap(on) {
   hint(on ? 'Koppints egy szobára, és odaugrasz.' : '');
   resize();
 }
-const spots = { Stairs: [2, -2.6, 0], Hall: [2.4, 1.0, 0], Folyosó: [-0.5, 0.6, 1.57], RoomA: [5.6, 1.35, -1.2], RoomB: [4.1, -0.95, Math.PI], RoomC: [-0.75, 1.9, 0.7], RoomD: [-1.95, 0.4, 2.4], Bath: [-0.3, -0.8, Math.PI] };
+const spots = { Stairs: [2.15, -2.6, 0], Hall: [2.4, 1.0, 0], Folyosó: [-0.5, 0.6, 1.57], RoomA: [5.6, 1.35, -1.2], RoomB: [4.4, -1.4, Math.PI], RoomC: [-0.75, 1.9, 0.7], RoomD: [-1.95, 0.4, 2.4], Bath: [0, -0.9, Math.PI] };
 for (const r of ROOMS) {
   const b = document.createElement('button'); b.className = 'lab'; b.textContent = r[1];
   b.onclick = () => { const s = spots[r[1]] || spots[r[0]]; P.x = s[0]; P.y = s[1]; P.yaw = s[2]; P.pitch = 0; P.z = floorZ(P.x, P.y); P.vx = P.vy = P.vz = 0; setMap(false); };
@@ -430,7 +430,7 @@ function frame(now) {
   let moving = 0;
   if (mode.intro) {                        // the opening: somebody walks up the stairs
     introT += dt; const t = Math.min(1, introT / 6.5), e = t < 0.12 ? t * t / 0.24 : t - 0.06, y0 = -3.0;
-    P.y = y0 + (e / 0.94) * 3.75; P.x = 2.0; moving = t < 1 ? 1 : 0;
+    P.y = y0 + (e / 0.94) * 3.75; P.x = 2.15; moving = t < 1 ? 1 : 0;
     P.pitch += ((t < 0.55 ? 0.08 : -0.04) - P.pitch) * dt * 2; P.yaw += (0 - P.yaw) * dt * 3;
     if (t >= 1) { mode.intro = false; $('dot').hidden = false;
       if (hooks.on) hooks.arrived?.(); else $('tools').hidden = false, hint(touch ? 'Bal oldalt húzva mész, messzebb húzva futsz. Jobb oldalt húzva nézel körül. Ajtóra koppints.' : 'W A S D: séta · Shift: futás · szóköz: ugrás · E: ajtó', 9000); }
@@ -466,7 +466,7 @@ canvas.addEventListener('pointerup', () => mode.play && wide());
 $('turn').onclick = () => wide() || $('turn').remove();
 export function climb() {                   // start from the bottom of the stairs
   $('start').hidden = true; $('hud').hidden = false; $('labels').hidden = true; $('tools').hidden = $('dot').hidden = true;
-  Object.assign(P, { x: 2, y: -3, z: -1.62, yaw: 0, pitch: 0.1, eye: 1.6, vx: 0, vy: 0, vz: 0, ground: true, seen: -1.62 }); Object.assign(body, { r: 0.2, h: 1.6 });
+  Object.assign(P, { x: 2.15, y: -3, z: -1.62, yaw: 0, pitch: 0.1, eye: 1.6, vx: 0, vy: 0, vz: 0, ground: true, seen: -1.62 }); Object.assign(body, { r: 0.2, h: 1.6 });
   mode.play = mode.intro = true; introT = 0; canvas.focus();
 }
 $('go').onclick = () => { climb(); wide(); };
