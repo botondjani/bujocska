@@ -156,19 +156,22 @@ async function load() {
   }
   scene.add(root);
   for (const s of solids) s.inv.copy(s.node.matrixWorld).invert();
-  // reflections: one snapshot per room, taken once
   if (mirror) mirror.visible = false;
-  const strengths = shiny.map(q => q[0].reflectivity), tone = renderer.toneMapping;
-  shiny.forEach(q => (q[0].reflectivity = 0)); renderer.toneMapping = THREE.NoToneMapping;
-  for (const id of ids) {
-    const [, , x0, x1, y0, y1, h] = ROOMS.find(q => q[0] === id), cc = new THREE.CubeCamera(0.05, 30, cubes[id]);
-    cc.position.set((x0 + x1) / 2, h, -(y0 + y1) / 2); scene.add(cc); cc.update(renderer, scene); scene.remove(cc);
-  }
-  shiny.forEach((q, i) => (q[0].reflectivity = strengths[i])); renderer.toneMapping = tone;
+  reflections(); renderer.domElement.addEventListener('webglcontextrestored', reflections);   // a phone may take the graphics away in the background
   if (mirror) {                            // the bathroom mirror is a real one
     const r = new Reflector(new THREE.PlaneGeometry(1.19, 0.94), { textureWidth: 512, textureHeight: 512, color: 0xb9bdbd });
     r.position.set(-1.2855, 1.595, 1.38); r.rotation.y = Math.PI / 2; r.name = 'Tükör'; scene.add(r); hideInMap.push(r);
   }
+}
+
+function reflections() {                   // one snapshot per room
+  const strengths = shiny.map(q => q[0].reflectivity), tone = renderer.toneMapping;
+  shiny.forEach(q => (q[0].reflectivity = 0)); renderer.toneMapping = THREE.NoToneMapping;
+  for (const id in cubes) {
+    const [, , x0, x1, y0, y1, h] = ROOMS.find(q => q[0] === id), cc = new THREE.CubeCamera(0.05, 30, cubes[id]);
+    cc.position.set((x0 + x1) / 2, h, -(y0 + y1) / 2); scene.add(cc); cc.update(renderer, scene); scene.remove(cc);
+  }
+  shiny.forEach((q, i) => (q[0].reflectivity = strengths[i])); renderer.toneMapping = tone;
 }
 
 // ---------- player ----------

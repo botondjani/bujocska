@@ -33,8 +33,17 @@ button[aria-pressed=true]{background:var(--lamp);color:#2a1a05}
 #form label{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:15px;flex:1 1 180px}
 #form input{font:600 18px/1 "Figtree",system-ui,sans-serif;color:var(--ink);background:#203349;border:2px solid #47617d;border-radius:12px;height:52px;padding:0 14px;width:100%;user-select:text;-webkit-user-select:text}
 #form input:focus{outline:none;border-color:var(--lamp)}
-#form .who{background:#203349;border-radius:12px;padding:10px 14px;font-weight:600}
-#form .who i{font-style:normal;color:var(--lamp);margin-left:8px}
+.who{display:flex;align-items:center;gap:10px;background:#203349;border-radius:14px;padding:4px 4px 4px 14px;min-height:52px}
+.who b{font-weight:600}
+.who i{font-style:normal;font-weight:600;color:var(--lamp)}
+.who span{padding-right:10px;color:var(--teal)}
+.who.off{opacity:.65}
+.who button{min-height:44px;min-width:84px;padding:0 14px;margin-left:auto;background:rgba(143,196,210,.2);font-size:16px}
+.who button.hunts{background:var(--lamp);color:#2a1a05}
+#start.lobby #menu{position:sticky;bottom:0;z-index:1;max-width:none;background:#0b1420;padding:8px 0}
+.sets{flex:1 0 100%;display:flex;flex-wrap:wrap;gap:10px 22px}
+.set{display:flex;align-items:center;gap:10px;font-weight:600}
+.set .seg button{min-height:44px;padding:0 14px;font-size:16px}
 #go{align-self:flex-start;min-height:48px;padding:0 20px}
 #go:disabled{cursor:default}
 #start.solid{background:var(--night);justify-content:safe center}
@@ -171,7 +180,7 @@ button[aria-pressed=true]{background:var(--lamp);color:#2a1a05}
   <div id="menu"></div>
   <button id="go" class="quiet" disabled>Betöltés…</button>
 </div>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/","./net.js":"./net.js?v=5","./game.js":"./game.js?v=5","./app.js":"./app.js?v=5","./pad.js":"./pad.js?v=5","./gun.js":"./gun.js?v=5"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/","./net.js":"./net.js?v=6","./game.js":"./game.js?v=6","./app.js":"./app.js?v=6","./pad.js":"./pad.js?v=6","./gun.js":"./gun.js?v=6"}}</script>
 <script type="module">import './net.js';</script>
 </body>
 </html>

@@ -245,6 +245,7 @@ function unbait(t) {
 }
 const baitButton = () => { $('bBait').textContent = `Csali (${G.baits})`; $('bBait').disabled = !G.baits; };
 function bait() {
+  if (G.tag) return;
   if (!me || !G.baits || !/^(o?hide|survive|oseek)$/.test(G.phase)) return;
   if (!P.ground || gates.some(g => Math.hypot(g[0] - P.x, g[1] - P.y) < 0.6) || blocksWay({ x: P.x, y: P.y, z: P.z, foot: me.foot })) { buzz(); return hint('Itt nem fér el a csali.', 1500); }
   G.baits--; baitButton(); tone(500, 250, 0, 0.2, 0.15, 0, 'triangle'); once('csali', 'Ha rálőnek a csalidra, a vadász életet veszít, te pontot kapsz.'); if (G.online) return online.bait();
@@ -405,6 +406,7 @@ function menu() {                          // back to the lobby
   Object.assign(P, { x: 2, y: -3, z: -1.62, yaw: 0, pitch: 0.1 }); online.open();
 }
 function start() {                         // common reset before the hiders are placed
+  G.tag = false;
   clearExtras(); me = null; S.obj.visible = false; clearDarts(); for (const k of KINDS) { put(k.one, ...k.one.home, 0); for (const t of k.one.parts) t.tried = false; } for (const d of doors) d.want = d.home;
   if (mode.map) setMap(false); if (mode.tiny) $('bTiny').click(); setDark(false);
   Object.assign(G, { lives: LIVES, life: 1, out: false, bonus: 0, cool: 0, song: 0, dash: 0, baits: BAITS, miss: 0, hot: 0, stars: 0, nextStar: 6 }); hooks.fast = 1; for (const i of [...stars.keys()]) unstar(i); baitButton();
@@ -415,30 +417,30 @@ function hud(phase, secs) {
   $('clock').textContent = secs; $('side').hidden = phase !== 'hide'; $('sus').hidden = phase !== 'survive'; $('bSong').hidden = true; hint(''); hearts();
 }
 const hidden = () => extras.filter(t => t.who && !t.found);
-const hearts = () => { const [n, max] = me ? [left(G.life, me.kind), tough(me.kind)] : [G.lives, LIVES]; $('lives').textContent = '♥'.repeat(Math.max(0, n)) + '♡'.repeat(Math.max(0, max - n)); $('lives').setAttribute('aria-label', `${n} élet`); };
+const hearts = () => { $('lives').hidden = !!G.tag; const [n, max] = me ? [left(G.life, me.kind), tough(me.kind)] : [G.lives, LIVES]; $('lives').textContent = '♥'.repeat(Math.max(0, n)) + '♡'.repeat(Math.max(0, max - n)); $('lives').setAttribute('aria-label', `${n} élet`); };
 const goal = () => { $('goal').textContent = G.phase === 'seek' ? `Még ${hidden().length} bújik` : G.phase === 'hide' ? 'Bújj el!' : `A kereső életei: ${S.lives}`; };
 
 function seek(secs) {                      // first person, from the bottom of the stairs
   me = null; climb(); hud('seek', secs); P.eye = EYE; mode.intro = true; $('dot').hidden = true; goal();
   hidden().forEach((t, i, a) => { t.next = 12 + (i + 1) * WHISTLE_S / a.length; t.life = 1; t.roam = rnd(14, 30); });
-  Object.assign(hooks, { move: null, view: null, key: null, jumped: null, landed: () => tone(110, 65, 0, 0.09, 0.14), arrived: () => { armed(); if (acts.pad) once('padKeres', PAD_SEEK); else once('keres', touch ? 'Nyomd a lövés gombot, húzd a célzáshoz!' : 'Kattints: lövés · 1 2 3: lövésmód · E: ajtó, szekrény'); } });
+  Object.assign(hooks, { move: null, view: null, key: null, jumped: null, landed: () => tone(110, 65, 0, 0.09, 0.14), arrived: () => { armed(); if (G.tag) once('fogó', 'Érj hozzá valakihez, és megfogtad!'); else if (acts.pad) once('padKeres', PAD_SEEK); else once('keres', touch ? 'Nyomd a lövés gombot, húzd a célzáshoz!' : 'Kattints: lövés · 1 2 3: lövésmód · E: ajtó, szekrény'); } });
   hooks.tap = tapped; hearts();
 }
 const told = new Set(), once = (key, text) => { if (!told.has(key)) { told.add(key); hint(text, 4500); } };   // how to play is said once
 let gun = 0, trigger = false, bar;
 function arm(n) { gun = n; takeGun(n); [...$('guns').children].forEach((b, i) => b.setAttribute('aria-pressed', i === n)); }
 function armed() {
-  hooks.key = c => { const n = c.startsWith('Digit') ? +c[5] : 0; if (n > 0 && n < 4) arm(n - 1); return n > 0; };
-  trigger = false; arm(gun); showGun(true); $('guns').hidden = false; $('fire').hidden = !touch; $('dot').className = 'aim'; hooks.tap = tapped;
+  hooks.key = c => { if (G.tag) return false; const n = c.startsWith('Digit') ? +c[5] : 0; if (n > 0 && n < 4) arm(n - 1); return n > 0; };
+  trigger = false; arm(gun); showGun(!G.tag); $('guns').hidden = !!G.tag; $('fire').hidden = !touch || !!G.tag; $('dot').className = G.tag ? '' : 'aim'; hooks.tap = tapped;
 }
 function tapped(nx, ny) {
-  if (mode.intro) return true;
+  if (mode.intro) return true; if (G.tag) return false;
   if (touch && doorAt(nx, ny) && !pointed(nx, ny, REACH)) return false;     // a tap on a door is for the door
   if (document.pointerLockElement !== $('c')) shoot(nx, ny);               // with a captured mouse the button itself is the trigger
   return true;
 }
 function shoot(nx = 0, ny = 0) {
-  if (mode.intro || me || G.out || G.cool > 0 || !(G.phase === 'seek' || G.phase === 'oseek')) return;
+  if (mode.intro || me || G.out || G.tag || G.cool > 0 || !(G.phase === 'seek' || G.phase === 'oseek')) return;
   const u = GUNS[gun]; G.cool = u.cool; recoil(); pop(P.x, P.y, gun);
   const targets = [...things.filter(t => !t.found).map(t => t.body || t.obj), ...cover, ...ceilings, ...floors], cast = (a, b) => { ray.setFromCamera({ x: a, y: b }, cam); ray.far = 25; const h = ray.intersectObjects(targets, true)[0]; let o = h?.object, t; while (o && !(t = things.find(q => q.obj === o))) o = o.parent; return { h, t }; };
   const from = muzzle(new THREE.Vector3()), ends = [], hits = new Map(); let wrong;
@@ -515,7 +517,7 @@ function endSeek(why = 'Lejárt az idő') {
 
 function hide(name, secs, solo) {          // third person, you are the object
   setDark(false); Object.assign(P, { x: 2, y: 1.4, z: 0, yaw: 0, pitch: -0.3, eye: 1.6, vx: 0, vy: 0, vz: 0, ground: true, seen: 0 });
-  hooks.fast = SLOW; me = make(pick(KINDS.filter(k => k.r < 0.3)), P.x, P.y, 0, name); wear(); hud('hide', secs); goal(); shapeButton(); $('c').focus();
+  $('bBait').hidden = !!G.tag; hooks.fast = calm(); me = make(pick(KINDS.filter(k => k.r < 0.3)), P.x, P.y, 0, name); wear(); hud('hide', secs); goal(); shapeButton(); $('c').focus();
   Object.assign(hooks, { move: steer, view: behind, tap: become, jumped: () => { me.wob = 0.5; tone(260, 620, 0, 0.16, 0.12); }, landed: () => { me.land = 1; tone(120, 70, 0, 0.1, 0.16); },
     key: c => { if (c === 'KeyE') { if (near1) turnInto(near1); } else if (c === 'KeyQ') choose($('pick').hidden); else if (c === 'KeyR') spin(Math.PI / 6); else if (c === 'KeyF') useDoor(doorAhead()); else if (c === 'KeyM') music(); else if (c === 'KeyC') bait(); else if (c === 'Enter') { if (G.phase === 'hide') $('bDone').click(); } else return false; return true; } });
   if (acts.pad) once('padBújik', PAD_HIDE); else once('bújik', touch ? 'Koppints egy tárgyra, és átváltozol!' : 'Q: átváltozás · E: amire célzol · szóköz: ugrás · F: ajtó, szekrény · C: csali · Enter: kész');
@@ -527,6 +529,15 @@ function pointed(nx, ny, far) {
   let o = ray.intersectObjects([...things.filter(t => t !== me).map(t => t.obj), ...cover], true)[0]?.object, t;
   while (o && !(t = things.find(q => q.obj === o))) o = o.parent;
   return t;
+}
+const calm = () => (G.tag ? 0.9 : SLOW);     // nobody shoots in tag, the hunter has to catch up
+export function resume({ s, life, baits, gain }) {   // a hider is back after losing the connection or reloading the page
+  if (s && KINDS[s[4]]) { Object.assign(P, { x: s[0], y: s[1], z: s[2], seen: s[2] }); dress(me, KINDS[s[4]]); wear(); me.obj.rotation.y = s[3]; }
+  Object.assign(G, { life, baits, bonus: gain }); baitButton(); hearts();
+}
+export function reach(t) {                 // tag: close enough to touch, with no wall between
+  const d = Math.hypot(t.x - P.x, t.y - P.y); if (d > t.foot + (t.z > 0.3 ? 0.75 : 0.36) || Math.abs(t.z - P.z) > 1.7) return false;
+  v.set(P.x, Math.max(P.z + 0.3, t.z + t.h * 0.6), -P.y); w.set(t.x, t.z + t.h * 0.6, -t.y).sub(v); ray.far = Math.max(0, w.length() - t.foot * 0.7); ray.set(v, w.normalize()); return !ray.intersectObjects(cover, true).length;
 }
 function shapeButton() {                   // with a mouse: the object aimed at, else the closest one
   if (touch && !acts.pad) return ($('bShape').hidden = true);
@@ -554,7 +565,7 @@ function steer(dt) {
   G.stir = go ? 0.35 : G.stir - dt;
   if (Math.hypot(P.vx, P.vy) > 0.3) { const a = Math.atan2(P.vx, -P.vy), r = me.obj.rotation; r.y += Math.atan2(Math.sin(a - r.y), Math.cos(a - r.y)) * Math.min(1, dt * 8); me.hop = P.ground ? (me.hop || 0) + dt * 13 : 0; } else me.hop = 0;
   if (turning) spin(turning * dt * 2.6);
-  if (G.dash > 0 && (G.dash -= dt) <= 0) hooks.fast = SLOW;
+  if (G.dash > 0 && (G.dash -= dt) <= 0) hooks.fast = calm();
   me.x = P.x; me.y = P.y; me.z = P.z; me.obj.position.set(P.x, P.seen + Math.abs(Math.sin(me.hop)) * 0.035, -P.y); me.eyes.visible = G.stir > 0;
   me.shade.position.y = support(P.x, P.y, P.z) - me.obj.position.y + 0.012;
   me.grow = Math.max(0, (me.grow || 0) - dt * 3.2); me.land = Math.max(0, (me.land || 0) - dt * 5);
@@ -696,7 +707,7 @@ hooks.tick = dt => {
 export const acts = {
   pad: false, choose, bait, music, spin, take: () => near1 && turnInto(near1), swap: d => arm((gun + d) % 3),
   pull: on => { if (on && !trigger) { trigger = true; shoot(); } else if (!on) trigger = false; },
-  tell: () => { if (!hooks.on || !mode.play || mode.intro) return; if (me) once('padBújik', PAD_HIDE); else once('padKeres', PAD_SEEK); },
+  tell: () => { if (!hooks.on || !mode.play || mode.intro) return; if (me) once('padBújik', PAD_HIDE); else if (!G.tag) once('padKeres', PAD_SEEK); },
 };
 const PAD_SEEK = 'RT: lövés · LT: pontos célzás · RB: lövésmód · A: ugrás · X: ajtó', PAD_HIDE = 'Y: átváltozás · B: amire célzol · A: ugrás · X: ajtó · RT: csali · LT: zene · LB RB: forgás · Start: kész';
 function buzzPad(ms) { navigator.vibrate?.(ms); if (acts.pad) for (const p of navigator.getGamepads()) p?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: 0.7, weakMagnitude: 0.5 }).catch?.(() => {}); }

@@ -19,7 +19,7 @@ function seek(list, dx, dy) {              // the next button in that direction
 function menu(box, hit, held, ax, ay, dt) {
   const list = [...box.querySelectorAll('button,input')].filter(e => e.offsetParent && !e.disabled); if (!list.length) return;
   const dx = held(RIGHT) || ax > 0.6 ? 1 : held(LEFT) || ax < -0.6 ? -1 : 0, dy = dx ? 0 : held(DOWN) || ay > 0.6 ? 1 : held(UP) || ay < -0.6 ? -1 : 0;
-  if (!list.includes(document.activeElement)) (box.querySelector('[aria-pressed=true]') || list.find(e => e.tagName === 'BUTTON' && e.closest('#menu,.grid')) || list[0]).focus();
+  if (!list.includes(document.activeElement)) ((box.id === 'pick' && box.querySelector('[aria-pressed=true]')) || list.find(e => e.tagName === 'BUTTON' && e.closest('#menu,.grid')) || list[0]).focus();
   if (!dx && !dy) repeat = 0; else if ((repeat -= dt) <= 0) { repeat = repeat < -1 ? 0.12 : 0.28; const e = seek(list, dx, dy); e.focus(); e.scrollIntoView({ block: 'nearest' }); }
   if (hit(A)) document.activeElement.click();
 }

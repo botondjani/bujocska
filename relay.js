@@ -18,7 +18,8 @@ export class Room extends DurableObject {
     let here = this.who(); const old = here.find(([, a]) => a.token === token), full = !old && here.length >= MAX;
     this.ctx.acceptWebSocket(ws);
     if (full || !token) { ws.serializeAttachment({ out: true }); ws.send('{"t":"full"}'); ws.close(4001, 'full'); return new Response(null, { status: 101, webSocket: mine }); }
-    const ids = here.length ? await this.ctx.storage.get('ids') || {} : {}; ids[token] ??= Math.max(0, ...Object.values(ids)) + 1; await this.ctx.storage.put('ids', ids);
+    const kept = await this.ctx.storage.get('ids') || {}, ids = here.length || Object.keys(kept).length < 200 ? kept : {};   // everybody keeps the number, even if all dropped out for a moment
+    ids[token] ??= Math.max(0, ...Object.values(ids)) + 1; await this.ctx.storage.put('ids', ids);
     if (old) this.drop(old[0], 'again');
     here = this.who(ws); ws.serializeAttachment({ id: ids[token], token, name, since: Date.now(), host: !here.some(([, a]) => a.host) });
     if (!here.length) this.heard = Date.now();
